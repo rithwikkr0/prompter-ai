@@ -10,7 +10,7 @@ const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const archive = resolve(process.env.PROMPTER_ARCHIVE ?? `release/Prompter-AI-v${version}.zip`);
 const fixture = 'https://chatgpt.com';
 const editor = '#prompt-textarea';
-const widget = '#pf-main-widget-btn';
+const widget = '#prompter-ai-main-widget-btn';
 const original = 'Build a React dashboard';
 const alternate = 'Write a professional email';
 
@@ -42,9 +42,9 @@ async function waitForValue(page, selector, value) {
 async function enhance(page) {
   const start = performance.now();
   await page.locator(widget).click();
-  const result = page.locator('#pf-enhanced-ta');
+  const result = page.locator('#prompter-ai-enhanced-ta');
   await result.waitFor({ state: 'visible' });
-  await waitForValue(page, '#pf-enhanced-ta');
+  await waitForValue(page, '#prompter-ai-enhanced-ta');
   return { elapsed: Math.round(performance.now() - start), text: await result.inputValue() };
 }
 
@@ -241,8 +241,19 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     const fixtureStart = performance.now();
     await first.goto(`${fixture}/c/fixture`);
     await first.locator(widget).waitFor();
+    await first.evaluate(() => {
+      const legacy = document.createElement('div');
+      legacy.id = 'pf-widget';
+      legacy.style.cssText = 'position:fixed;right:20px;bottom:20px;height:50px;width:50px;z-index:2147483645';
+      legacy.innerHTML = '<button id="pf-main-widget-btn">Older widget</button>';
+      document.body.append(legacy);
+    });
+    const activeWidget = first.locator('#prompter-ai-widget');
+    assert.equal(await activeWidget.getAttribute('data-prompter-version'), version);
+    assert.equal(await first.locator('#pf-main-widget-btn').count(), 1, 'older widget is left alone');
+    assert.equal(await activeWidget.evaluate(node => getComputedStyle(node).bottom), '78px');
     t.diagnostic(`Fixture navigation to widget visibility: ${Math.round(performance.now() - fixtureStart)} ms`);
-    assert.equal(await first.locator('#pf-widget').count(), 1);
+    assert.equal(await first.locator('#prompter-ai-widget').count(), 1);
     await first.locator(widget).click({ button: 'right' });
     const capsulePageReady = context.waitForEvent('page');
     await first.getByRole('button', { name: 'Capsule', exact: true }).click();
@@ -256,7 +267,7 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     t.diagnostic(`First widget click to result with no configured key: ${result.elapsed} ms`);
     assert.match(result.text, /react dashboard/i);
     assert.notEqual(result.text, original);
-    await first.locator('#pf-replace-btn').click();
+    await first.locator('#prompter-ai-replace-btn').click();
     await waitForValue(first, editor, result.text);
     assert.equal(await first.locator('body').getAttribute('data-last-editor-input'), result.text);
     await first.getByRole('button', { name: /undo/i }).click();
@@ -268,13 +279,13 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     const richResult = await enhance(rich);
     assert.match(richResult.text, /professional email/i);
     assert.doesNotMatch(richResult.text, /react dashboard/i);
-    await rich.locator('#pf-replace-btn').click();
+    await rich.locator('#prompter-ai-replace-btn').click();
     await waitForValue(rich, editor, richResult.text);
     assert.equal(await rich.locator('body').getAttribute('data-last-editor-input'), richResult.text);
     await rich.getByRole('button', { name: /undo/i }).click();
     await waitForValue(rich, editor, alternate);
     await rich.locator(editor).fill('Keep the edits in this draft');
-    await rich.locator('#pf-replace-btn').click();
+    await rich.locator('#prompter-ai-replace-btn').click();
     await waitForValue(rich, editor, 'Keep the edits in this draft');
 
     await first.bringToFront();
@@ -286,20 +297,20 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     });
     await first.locator(editor).fill(alternate);
     await first.locator(widget).waitFor();
-    assert.equal(await first.locator('#pf-widget').count(), 1);
+    assert.equal(await first.locator('#prompter-ai-widget').count(), 1);
     await context.setOffline(true);
     const afterNavigation = await enhance(first);
     await context.setOffline(false);
     assert.match(afterNavigation.text, /professional email/i);
     assert.doesNotMatch(afterNavigation.text, /react dashboard/i);
 
-    await first.locator('#pf-close-btn').click();
+    await first.locator('#prompter-ai-close-btn').click();
     await first.locator(editor).fill('Improve this');
     await first.locator(widget).click();
-    await first.locator('#pf-interview-skip').waitFor();
-    await first.locator('#pf-interview-skip').click();
-    await first.locator('#pf-enhanced-ta').waitFor();
-    await waitForValue(first, '#pf-enhanced-ta');
+    await first.locator('#prompter-ai-interview-skip').waitFor();
+    await first.locator('#prompter-ai-interview-skip').click();
+    await first.locator('#prompter-ai-enhanced-ta').waitFor();
+    await waitForValue(first, '#prompter-ai-enhanced-ta');
 
     const fixtures = [
       ['https://gemini.google.com', '<rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea>'],
@@ -316,7 +327,7 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
       const draft = 'Give me a prompt for Antigravity';
       await platform.locator('textarea, [contenteditable=true]').first().fill(draft);
       await platform.locator(widget).waitFor();
-      assert.equal(await platform.locator('#pf-widget').count(), 1, origin);
+      assert.equal(await platform.locator('#prompter-ai-widget').count(), 1, origin);
       assert.match((await enhance(platform)).text, /antigravity/i, origin);
       await platform.close();
     }
@@ -334,7 +345,26 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     const restarted = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     assert.deepEqual(await restarted.evaluate(() =>
       chrome.storage.local.get(['prompter_settings', 'prompter_history', 'prompter_capsule'])), persisted);
-    t.diagnostic('Settings and enhancement history persisted after Chromium restarted.');
+    await context.route(`${fixture}/**`, route => route.fulfill({ contentType: 'text/html', body: html(false) }));
+    const reopened = await context.newPage();
+    await reopened.goto(`${fixture}/c/after-restart`);
+    await reopened.locator(widget).click({ button: 'right' });
+    const restoredPageReady = context.waitForEvent('page');
+    await reopened.getByRole('button', { name: 'Capsule', exact: true }).click();
+    const restoredPage = await restoredPageReady;
+    await waitForValue(restoredPage, 'textarea', persisted.prompter_capsule.goal);
+    await restoredPage.getByRole('button', { name: 'Copy Capsule', exact: true }).click();
+    await restoredPage.getByText('Capsule copied. Paste it into the new chat and review before sending.').waitFor();
+    const newChatReady = context.waitForEvent('page');
+    await restoredPage.getByRole('link', { name: 'Open ChatGPT', exact: true }).click();
+    const newChat = await newChatReady;
+    const composer = newChat.locator(editor);
+    await composer.click();
+    await composer.press('Control+V');
+    await waitForValue(newChat, editor);
+    const transferred = await composer.inputValue();
+    for (const value of Object.values(persisted.prompter_capsule)) assert.ok(transferred.includes(value));
+    t.diagnostic('The widget reopened the saved Capsule after restart and clipboard paste carried all four fields into a fresh chat fixture.');
   } finally {
     await context?.close();
     rmSync(work, { recursive: true, force: true });

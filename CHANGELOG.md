@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.1] — Release candidate
+
+- Isolate the current floating widget from older widget markup and identify its installed version.
+
 ## [2.4.0]
 
 - Added a local Capsule for carrying selected context, decisions, and next steps into a new chat.

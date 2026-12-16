@@ -42,3 +42,5 @@ Run `npm run dev` for the React development app, `npm run build` for the unpacke
 Created by Rithwik K R. Early versions were developed for Google Builder Series 2026. Prompter AI is distributed under the [MIT License](LICENSE).
 
 Version 2.4.0 adds local Capsules for continuing work in another conversation.
+
+The 2.4.1 candidate isolates the floating widget from older copies.

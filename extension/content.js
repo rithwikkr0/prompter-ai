@@ -5,19 +5,19 @@
 (function () {
   'use strict';
 
-  if (window.__prompterAILoaded) return;
-  window.__prompterAILoaded = true;
+  if (window.__prompterAIWidgetLoaded) return;
+  window.__prompterAIWidgetLoaded = true;
 
   // ─── Persistent Panel State ─────────────────────────────────────────────────
   // Survives panel open/close — cleared only on new enhancement
-  window.__prompterState = window.__prompterState || {
+  window.__prompterAIWidgetState = window.__prompterAIWidgetState || {
     panelOpen: false,
     lastResult: null,     // Full structured AI result
     lastOriginal: '',     // Original prompt text before enhancement
     isFavorite: false,
     showingDiff: false,
   };
-  var S = window.__prompterState;
+  var S = window.__prompterAIWidgetState;
 
   // ─── Platform Config ────────────────────────────────────────────────────────
   var PLATFORMS = {
@@ -211,7 +211,7 @@
     var c = { info: '#4285F4', success: '#34A853', error: '#EA4335', loading: '#9333EA' };
     var ic = { info: 'ℹ️', success: '✅', error: '❌', loading: '⌛' };
     var d = document.createElement('div');
-    d.id = 'pf-toast';
+    d.id = 'prompter-ai-toast';
     d.setAttribute('style', 'position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:2147483647;' +
       'background:rgba(8,14,30,0.97);color:#f8fafc;padding:9px 18px;border-radius:50px;' +
       'font-family:Inter,system-ui,sans-serif;font-size:13px;font-weight:500;' +
@@ -282,7 +282,7 @@
 
   // ─── Panel CSS ──────────────────────────────────────────────────────────────
   var PANEL_CSS = '' +
-    '#pf-panel{position:fixed;top:0;right:0;bottom:0;width:min(390px, 100vw);z-index:2147483646;' +
+    '#prompter-ai-panel{position:fixed;top:0;right:0;bottom:0;width:min(390px, 100vw);z-index:2147483646;' +
     'display:flex;flex-direction:column;' +
     'background:rgba(6,11,26,0.97);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);' +
     'border-left:1px solid rgba(255,255,255,0.07);' +
@@ -292,72 +292,72 @@
     'transition:transform 0.38s cubic-bezier(0.34,1.05,0.64,1);' +
     'font-family:Inter,-apple-system,BlinkMacSystemFont,sans-serif;overflow:hidden}' +
 
-    '#pf-panel.pf-open{transform:translateX(0)}' +
-    '#pf-panel *{box-sizing:border-box;-webkit-font-smoothing:antialiased}' +
+    '#prompter-ai-panel.prompter-ai-open{transform:translateX(0)}' +
+    '#prompter-ai-panel *{box-sizing:border-box;-webkit-font-smoothing:antialiased}' +
 
-    '#pf-hdr{display:flex;align-items:center;justify-content:space-between;' +
+    '#prompter-ai-hdr{display:flex;align-items:center;justify-content:space-between;' +
     'padding:13px 15px;border-bottom:1px solid rgba(255,255,255,0.05);' +
     'background:rgba(255,255,255,0.015);flex-shrink:0}' +
 
-    '#pf-body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}' +
-    '#pf-body::-webkit-scrollbar{width:3px}' +
-    '#pf-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.1);border-radius:2px}' +
+    '#prompter-ai-body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}' +
+    '#prompter-ai-body::-webkit-scrollbar{width:3px}' +
+    '#prompter-ai-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.1);border-radius:2px}' +
 
-    '#pf-footer{padding:11px 14px;border-top:1px solid rgba(255,255,255,0.05);' +
+    '#prompter-ai-footer{padding:11px 14px;border-top:1px solid rgba(255,255,255,0.05);' +
     'flex-shrink:0;background:rgba(255,255,255,0.008)}' +
 
-    '.pf-card{background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.07);' +
+    '.prompter-ai-card{background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.07);' +
     'border-radius:12px;padding:11px}' +
 
-    '.pf-label{font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.1em;' +
+    '.prompter-ai-label{font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.1em;' +
     'color:rgba(255,255,255,0.3);margin-bottom:7px}' +
 
-    '.pf-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:20px;' +
+    '.prompter-ai-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:20px;' +
     'font-size:11px;font-weight:600;margin:2px 2px}' +
 
-    '.pf-ibtn{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);' +
+    '.prompter-ai-ibtn{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);' +
     'color:rgba(255,255,255,0.55);width:28px;height:28px;border-radius:8px;cursor:pointer;' +
     'display:inline-flex;align-items:center;justify-content:center;font-size:13px;' +
     'transition:all 0.15s;flex-shrink:0}' +
-    '.pf-ibtn:hover{background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.18)}' +
-    '.pf-ibtn.active{background:rgba(66,133,244,0.18);border-color:rgba(66,133,244,0.35);color:#93c5fd}' +
+    '.prompter-ai-ibtn:hover{background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.18)}' +
+    '.prompter-ai-ibtn.active{background:rgba(66,133,244,0.18);border-color:rgba(66,133,244,0.35);color:#93c5fd}' +
 
-    '.pf-btn{padding:9px 14px;border-radius:10px;border:none;cursor:pointer;' +
+    '.prompter-ai-btn{padding:9px 14px;border-radius:10px;border:none;cursor:pointer;' +
     'font-size:12px;font-weight:600;font-family:inherit;' +
     'display:inline-flex;align-items:center;justify-content:center;gap:5px;' +
     'transition:all 0.15s ease}' +
-    '.pf-btn-primary{background:linear-gradient(135deg,#3b82f6,#7c3aed);color:#fff;flex:1}' +
-    '.pf-btn-primary:hover{filter:brightness(1.12);transform:translateY(-1px);' +
+    '.prompter-ai-btn-primary{background:linear-gradient(135deg,#3b82f6,#7c3aed);color:#fff;flex:1}' +
+    '.prompter-ai-btn-primary:hover{filter:brightness(1.12);transform:translateY(-1px);' +
     'box-shadow:0 4px 16px rgba(59,130,246,0.35)}' +
-    '.pf-btn-secondary{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.09);' +
+    '.prompter-ai-btn-secondary{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.09);' +
     'color:rgba(255,255,255,0.65)}' +
-    '.pf-btn-secondary:hover{background:rgba(255,255,255,0.09);color:#fff}' +
-    '.pf-btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);' +
+    '.prompter-ai-btn-secondary:hover{background:rgba(255,255,255,0.09);color:#fff}' +
+    '.prompter-ai-btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);' +
     'color:rgba(255,255,255,0.4);font-size:11px;padding:7px 10px}' +
-    '.pf-btn-ghost:hover{background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.7)}' +
+    '.prompter-ai-btn-ghost:hover{background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.7)}' +
 
-    '#pf-enhanced-ta{width:100%;min-height:120px;max-height:240px;resize:vertical;' +
+    '#prompter-ai-enhanced-ta{width:100%;min-height:120px;max-height:240px;resize:vertical;' +
     'background:rgba(255,255,255,0.04);border:1.5px solid rgba(255,255,255,0.09);' +
     'border-radius:9px;padding:10px;' +
     'color:#e2e8f0;font-size:12.5px;line-height:1.65;' +
     'font-family:inherit;outline:none}' +
-    '#pf-enhanced-ta:focus{border-color:rgba(59,130,246,0.5);' +
+    '#prompter-ai-enhanced-ta:focus{border-color:rgba(59,130,246,0.5);' +
     'box-shadow:0 0 0 3px rgba(59,130,246,0.08)}' +
 
-    '.pf-diff-view{width:100%;min-height:120px;max-height:240px;overflow-y:auto;' +
+    '.prompter-ai-diff-view{width:100%;min-height:120px;max-height:240px;overflow-y:auto;' +
     'background:rgba(255,255,255,0.04);border:1.5px solid rgba(59,130,246,0.3);' +
     'border-radius:9px;padding:10px;' +
     'color:#e2e8f0;font-size:12.5px;line-height:1.65;' +
     'font-family:inherit}' +
 
-    '.pf-imp-row{display:flex;gap:8px;align-items:flex-start;margin-bottom:7px}' +
-    '.pf-imp-icon{width:22px;height:22px;border-radius:6px;flex-shrink:0;' +
+    '.prompter-ai-imp-row{display:flex;gap:8px;align-items:flex-start;margin-bottom:7px}' +
+    '.prompter-ai-imp-icon{width:22px;height:22px;border-radius:6px;flex-shrink:0;' +
     'background:rgba(66,133,244,0.12);display:flex;align-items:center;justify-content:center;font-size:12px}' +
 
     '@keyframes pfSpin{to{transform:rotate(360deg)}}' +
-    '.pf-spin{animation:pfSpin 0.75s linear infinite;display:inline-block}' +
+    '.prompter-ai-spin{animation:pfSpin 0.75s linear infinite;display:inline-block}' +
     '@keyframes pfFadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}' +
-    '.pf-fade-in{animation:pfFadeIn 0.3s ease both}';
+    '.prompter-ai-fade-in{animation:pfFadeIn 0.3s ease both}';
 
   // ─── Panel DOM ──────────────────────────────────────────────────────────────
   var _panel = null;
@@ -372,7 +372,7 @@
   function _injectCSS() {
     if (panelStyle?.isConnected) return;
     var s = document.createElement('style');
-    s.id = 'pf-styles';
+    s.id = 'prompter-ai-styles';
     s.textContent = PANEL_CSS;
     panelStyle = s;
     (document.head || document.documentElement).appendChild(s);
@@ -387,7 +387,7 @@
     _injectCSS();
 
     _panel = document.createElement('div');
-    _panel.id = 'pf-panel';
+    _panel.id = 'prompter-ai-panel';
     _panel.setAttribute('role', 'complementary');
     _panel.setAttribute('aria-label', 'Prompter AI Assistant');
     _panel.inert = true;
@@ -400,30 +400,30 @@
 
     _panel.innerHTML =
       // ── Header ────────────────────────────────────────────────────────────
-      '<div id="pf-hdr">' +
+      '<div id="prompter-ai-hdr">' +
         '<div style="display:flex;align-items:center;gap:9px">' +
           '<div style="width:28px;height:28px;border-radius:8px;' +
             'background:linear-gradient(135deg,#4285F4,#9333EA);' +
             'display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0">✨</div>' +
           '<div>' +
             '<div style="color:#f1f5f9;font-size:13px;font-weight:700;line-height:1.1">Prompter AI</div>' +
-            '<span id="pf-plat-badge" style="font-size:10px;font-weight:600;padding:1px 7px;' +
+            '<span id="prompter-ai-plat-badge" style="font-size:10px;font-weight:600;padding:1px 7px;' +
               'border-radius:10px;background:' + PLAT.color + '1a;color:' + PLAT.color + ';' +
               'border:1px solid ' + PLAT.color + '33;display:inline-block">' + PLAT.name + '</span>' +
           '</div>' +
         '</div>' +
         '<div style="display:flex;align-items:center;gap:5px">' +
-          '<button class="pf-ibtn" id="pf-diff-btn" title="Toggle diff view">⟷</button>' +
-          '<button class="pf-ibtn" id="pf-minimize-btn" title="Minimize">−</button>' +
-          '<button class="pf-ibtn" id="pf-close-btn" title="Close panel (keeps result)">×</button>' +
+          '<button class="prompter-ai-ibtn" id="prompter-ai-diff-btn" title="Toggle diff view">⟷</button>' +
+          '<button class="prompter-ai-ibtn" id="prompter-ai-minimize-btn" title="Minimize">−</button>' +
+          '<button class="prompter-ai-ibtn" id="prompter-ai-close-btn" title="Close panel (keeps result)">×</button>' +
         '</div>' +
       '</div>' +
 
       // ── Scrollable body ────────────────────────────────────────────────────
-      '<div id="pf-body">' +
+      '<div id="prompter-ai-body">' +
 
         // Idle state
-        '<div id="pf-idle" style="text-align:center;padding:48px 0;color:rgba(255,255,255,0.25)">' +
+        '<div id="prompter-ai-idle" style="text-align:center;padding:48px 0;color:rgba(255,255,255,0.25)">' +
           '<div style="font-size:40px;margin-bottom:14px;opacity:0.6">✨</div>' +
           '<div style="font-size:13px;font-weight:600;margin-bottom:6px">Prompter AI Ready</div>' +
           '<div style="font-size:11px;line-height:1.6;opacity:0.7">' +
@@ -434,112 +434,112 @@
         '</div>' +
 
         // Loading state
-        '<div id="pf-loading" style="display:none;text-align:center;padding:48px 0;color:rgba(255,255,255,0.45)">' +
-          '<div class="pf-spin" style="font-size:30px;margin-bottom:14px">⟳</div>' +
-          '<div id="pf-loading-msg" style="font-size:13px;font-weight:600;margin-bottom:6px">Analyzing prompt...</div>' +
-          '<button class="pf-btn pf-btn-ghost" id="pf-cancel-btn">Cancel</button>' +
+        '<div id="prompter-ai-loading" style="display:none;text-align:center;padding:48px 0;color:rgba(255,255,255,0.45)">' +
+          '<div class="prompter-ai-spin" style="font-size:30px;margin-bottom:14px">⟳</div>' +
+          '<div id="prompter-ai-loading-msg" style="font-size:13px;font-weight:600;margin-bottom:6px">Analyzing prompt...</div>' +
+          '<button class="prompter-ai-btn prompter-ai-btn-ghost" id="prompter-ai-cancel-btn">Cancel</button>' +
         '</div>' +
-        '<div id="pf-error" role="alert" style="display:none;padding:24px 0">' +
-          '<p id="pf-error-message" style="color:#fca5a5;white-space:pre-wrap"></p>' +
-          '<button class="pf-btn pf-btn-ghost" id="pf-retry-btn">Try again</button>' +
+        '<div id="prompter-ai-error" role="alert" style="display:none;padding:24px 0">' +
+          '<p id="prompter-ai-error-message" style="color:#fca5a5;white-space:pre-wrap"></p>' +
+          '<button class="prompter-ai-btn prompter-ai-btn-ghost" id="prompter-ai-retry-btn">Try again</button>' +
         '</div>' +
 
         // Smart Interview questionnaire state (Step-by-step Wizard)
-        '<div id="pf-interview" style="display:none" class="pf-fade-in">' +
+        '<div id="prompter-ai-interview" style="display:none" class="prompter-ai-fade-in">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
             '<span style="font-size:12px;font-weight:700;color:#f1f5f9">Smart Prompt Interview</span>' +
-            '<span id="pf-wizard-progress" style="font-size:10px;color:rgba(255,255,255,0.4)">Question 1 of 3</span>' +
+            '<span id="prompter-ai-wizard-progress" style="font-size:10px;color:rgba(255,255,255,0.4)">Question 1 of 3</span>' +
           '</div>' +
 
           // Progress bar
           '<div style="width:100%;height:3px;background:rgba(255,255,255,0.05);border-radius:2px;margin-bottom:12px;overflow:hidden">' +
-            '<div id="pf-wizard-progress-bar" style="width:33%;height:100%;background:linear-gradient(90deg,#4285F4,#9333EA);transition:width 0.3s ease"></div>' +
+            '<div id="prompter-ai-wizard-progress-bar" style="width:33%;height:100%;background:linear-gradient(90deg,#4285F4,#9333EA);transition:width 0.3s ease"></div>' +
           '</div>' +
 
           // Active Question Card
-          '<div id="pf-interview-question-card" style="margin-bottom:12px"></div>' +
+          '<div id="prompter-ai-interview-question-card" style="margin-bottom:12px"></div>' +
 
           // AI Prompt Builder (Evolving Live)
-          '<div class="pf-card" style="margin-bottom:12px;padding:9px;background:rgba(66,133,244,0.02);border-color:rgba(66,133,244,0.12)">' +
-            '<div class="pf-label" style="margin-bottom:4px;font-size:8.5px">AI Prompt Builder (Evolving Live)</div>' +
-            '<div style="font-size:9.5px;color:rgba(255,255,255,0.4);margin-bottom:2px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap">Original: <span id="pf-builder-original" style="font-style:italic"></span></div>' +
-            '<div style="font-size:9.5px;color:#93c5fd;margin-bottom:4px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap">Answers: <span id="pf-builder-answers">None</span></div>' +
+          '<div class="prompter-ai-card" style="margin-bottom:12px;padding:9px;background:rgba(66,133,244,0.02);border-color:rgba(66,133,244,0.12)">' +
+            '<div class="prompter-ai-label" style="margin-bottom:4px;font-size:8.5px">AI Prompt Builder (Evolving Live)</div>' +
+            '<div style="font-size:9.5px;color:rgba(255,255,255,0.4);margin-bottom:2px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap">Original: <span id="prompter-ai-builder-original" style="font-style:italic"></span></div>' +
+            '<div style="font-size:9.5px;color:#93c5fd;margin-bottom:4px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap">Answers: <span id="prompter-ai-builder-answers">None</span></div>' +
             '<div style="font-size:9.5px;color:rgba(255,255,255,0.3);margin-bottom:2px">Evolving Prompt Draft:</div>' +
-            '<textarea id="pf-builder-draft" readonly style="width:100%;min-height:54px;max-height:80px;font-size:10px;font-family:monospace;background:rgba(0,0,0,0.25);border:1px solid rgba(255,255,255,0.05);border-radius:6px;color:rgba(255,255,255,0.65);padding:4px 6px;resize:none;outline:none"></textarea>' +
+            '<textarea id="prompter-ai-builder-draft" readonly style="width:100%;min-height:54px;max-height:80px;font-size:10px;font-family:monospace;background:rgba(0,0,0,0.25);border:1px solid rgba(255,255,255,0.05);border-radius:6px;color:rgba(255,255,255,0.65);padding:4px 6px;resize:none;outline:none"></textarea>' +
           '</div>' +
 
           '<div style="display:flex;gap:6px">' +
-            '<button class="pf-btn pf-btn-secondary" id="pf-wizard-prev" style="flex:1;font-size:11px;padding:7px 10px">Back</button>' +
-            '<button class="pf-btn pf-btn-primary" id="pf-interview-submit" style="flex:2;font-size:11px;padding:7px 10px">✨ Enhance with Context</button>' +
+            '<button class="prompter-ai-btn prompter-ai-btn-secondary" id="prompter-ai-wizard-prev" style="flex:1;font-size:11px;padding:7px 10px">Back</button>' +
+            '<button class="prompter-ai-btn prompter-ai-btn-primary" id="prompter-ai-interview-submit" style="flex:2;font-size:11px;padding:7px 10px">✨ Enhance with Context</button>' +
           '</div>' +
-          '<button class="pf-btn pf-btn-ghost" id="pf-interview-skip" style="width:100%;margin-top:6px;font-size:10.5px;padding:5px 8px">Skip & Enhance Directly</button>' +
+          '<button class="prompter-ai-btn prompter-ai-btn-ghost" id="prompter-ai-interview-skip" style="width:100%;margin-top:6px;font-size:10.5px;padding:5px 8px">Skip & Enhance Directly</button>' +
         '</div>' +
 
         // Result state
-        '<div id="pf-result" style="display:none" class="pf-fade-in">' +
-          '<div id="pf-engine-label" role="status" style="font-size:11px;color:#bfdbfe;margin-bottom:10px"></div>' +
+        '<div id="prompter-ai-result" style="display:none" class="prompter-ai-fade-in">' +
+          '<div id="prompter-ai-engine-label" role="status" style="font-size:11px;color:#bfdbfe;margin-bottom:10px"></div>' +
 
           // Score + Intent
           '<div style="display:flex;gap:12px;align-items:center;margin-bottom:2px">' +
-            '<div style="position:relative;width:56px;height:56px;flex-shrink:0" id="pf-score-ring"></div>' +
+            '<div style="position:relative;width:56px;height:56px;flex-shrink:0" id="prompter-ai-score-ring"></div>' +
             '<div style="flex:1;min-width:0">' +
-              '<div id="pf-intent-tag" style="margin-bottom:4px"></div>' +
-              '<div id="pf-confidence" style="font-size:10px;color:rgba(255,255,255,0.35);margin-bottom:4px"></div>' +
-              '<div id="pf-explanation" style="font-size:11px;color:rgba(255,255,255,0.5);line-height:1.5"></div>' +
+              '<div id="prompter-ai-intent-tag" style="margin-bottom:4px"></div>' +
+              '<div id="prompter-ai-confidence" style="font-size:10px;color:rgba(255,255,255,0.35);margin-bottom:4px"></div>' +
+              '<div id="prompter-ai-explanation" style="font-size:11px;color:rgba(255,255,255,0.5);line-height:1.5"></div>' +
             '</div>' +
           '</div>' +
 
           // Missing context
-          '<div id="pf-missing-card" class="pf-card" style="display:none">' +
-            '<div class="pf-label">⚠ Missing Context</div>' +
-            '<div id="pf-missing-tags"></div>' +
+          '<div id="prompter-ai-missing-card" class="prompter-ai-card" style="display:none">' +
+            '<div class="prompter-ai-label">⚠ Missing Context</div>' +
+            '<div id="prompter-ai-missing-tags"></div>' +
           '</div>' +
 
           // Improvements accordion
-          '<div id="pf-impr-card" class="pf-card" style="display:none">' +
-            '<div class="pf-label" id="pf-impr-toggle" style="cursor:pointer;user-select:none">' +
-              '▸ Improvements Applied — <span id="pf-impr-count">0</span>' +
+          '<div id="prompter-ai-impr-card" class="prompter-ai-card" style="display:none">' +
+            '<div class="prompter-ai-label" id="prompter-ai-impr-toggle" style="cursor:pointer;user-select:none">' +
+              '▸ Improvements Applied — <span id="prompter-ai-impr-count">0</span>' +
             '</div>' +
-            '<div id="pf-impr-list" style="display:none;margin-top:6px"></div>' +
+            '<div id="prompter-ai-impr-list" style="display:none;margin-top:6px"></div>' +
           '</div>' +
 
           // Learning Mode: Why this prompt became better
-          '<div id="pf-why-better-card" class="pf-card" style="display:none;background:rgba(52,168,83,0.02);border-color:rgba(52,168,83,0.12)">' +
-            '<div class="pf-label" style="color:#86efac;margin-bottom:6px">Why this prompt became better</div>' +
-            '<div id="pf-why-better-list" style="font-size:11px;color:rgba(255,255,255,0.55);line-height:1.5;display:flex;flex-direction:column;gap:4px"></div>' +
+          '<div id="prompter-ai-why-better-card" class="prompter-ai-card" style="display:none;background:rgba(52,168,83,0.02);border-color:rgba(52,168,83,0.12)">' +
+            '<div class="prompter-ai-label" style="color:#86efac;margin-bottom:6px">Why this prompt became better</div>' +
+            '<div id="prompter-ai-why-better-list" style="font-size:11px;color:rgba(255,255,255,0.55);line-height:1.5;display:flex;flex-direction:column;gap:4px"></div>' +
           '</div>' +
 
           // v2.2 Contextual Intelligence: Assumptions Used
-          '<div id="pf-assumptions-card" class="pf-card" style="display:none;background:rgba(66,133,244,0.02);border-color:rgba(66,133,244,0.12)">' +
-            '<div class="pf-label" style="color:#93c5fd;margin-bottom:6px">✓ Assumptions Used (No Interruption)</div>' +
-            '<div id="pf-assumptions-list" style="font-size:10.5px;color:rgba(255,255,255,0.6);line-height:1.5;display:flex;flex-direction:column;gap:4px"></div>' +
+          '<div id="prompter-ai-assumptions-card" class="prompter-ai-card" style="display:none;background:rgba(66,133,244,0.02);border-color:rgba(66,133,244,0.12)">' +
+            '<div class="prompter-ai-label" style="color:#93c5fd;margin-bottom:6px">✓ Assumptions Used (No Interruption)</div>' +
+            '<div id="prompter-ai-assumptions-list" style="font-size:10.5px;color:rgba(255,255,255,0.6);line-height:1.5;display:flex;flex-direction:column;gap:4px"></div>' +
           '</div>' +
 
           // Enhanced prompt
-          '<div class="pf-card">' +
+          '<div class="prompter-ai-card">' +
             '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">' +
-              '<div class="pf-label" style="margin:0">Enhanced Prompt</div>' +
+              '<div class="prompter-ai-label" style="margin:0">Enhanced Prompt</div>' +
               '<div style="display:flex;gap:4px">' +
-                '<button class="pf-ibtn" id="pf-copy-btn" title="Copy enhanced prompt">📋</button>' +
-                '<button class="pf-ibtn" id="pf-fav-btn" title="Favorite">☆</button>' +
+                '<button class="prompter-ai-ibtn" id="prompter-ai-copy-btn" title="Copy enhanced prompt">📋</button>' +
+                '<button class="prompter-ai-ibtn" id="prompter-ai-fav-btn" title="Favorite">☆</button>' +
               '</div>' +
             '</div>' +
-            '<textarea id="pf-enhanced-ta" spellcheck="false" placeholder="Enhanced prompt appears here…"></textarea>' +
+            '<textarea id="prompter-ai-enhanced-ta" spellcheck="false" placeholder="Enhanced prompt appears here…"></textarea>' +
           '</div>' +
 
-        '</div>' + // end #pf-result
-      '</div>' +  // end #pf-body
+        '</div>' + // end #prompter-ai-result
+      '</div>' +  // end #prompter-ai-body
 
       // ── Footer actions ─────────────────────────────────────────────────────
-      '<div id="pf-footer">' +
+      '<div id="prompter-ai-footer">' +
         '<div style="display:flex;gap:6px;margin-bottom:6px">' +
-          '<button class="pf-btn pf-btn-primary" id="pf-replace-btn">⬆ Replace Prompt</button>' +
-          '<button class="pf-btn pf-btn-ghost" id="pf-undo-btn" disabled>Undo</button>' +
-          '<button class="pf-btn pf-btn-secondary" id="pf-again-btn" title="Improve again">🔄</button>' +
+          '<button class="prompter-ai-btn prompter-ai-btn-primary" id="prompter-ai-replace-btn">⬆ Replace Prompt</button>' +
+          '<button class="prompter-ai-btn prompter-ai-btn-ghost" id="prompter-ai-undo-btn" disabled>Undo</button>' +
+          '<button class="prompter-ai-btn prompter-ai-btn-secondary" id="prompter-ai-again-btn" title="Improve again">🔄</button>' +
         '</div>' +
         '<div style="display:flex;gap:6px">' +
-          '<button class="pf-btn pf-btn-ghost" style="flex:1" id="pf-save-btn">💾 Save</button>' +
-          '<button class="pf-btn pf-btn-ghost" style="flex:1" id="pf-export-btn">⬇ Export</button>' +
+          '<button class="prompter-ai-btn prompter-ai-btn-ghost" style="flex:1" id="prompter-ai-save-btn">💾 Save</button>' +
+          '<button class="prompter-ai-btn prompter-ai-btn-ghost" style="flex:1" id="prompter-ai-export-btn">⬇ Export</button>' +
         '</div>' +
         '<div style="margin-top:8px;text-align:center;font-size:10px;color:rgba(255,255,255,0.18)">' +
           'Ctrl+Shift+E · Right-click for more options' +
@@ -549,36 +549,36 @@
     document.body.appendChild(_panel);
     _setView('idle');
 
-    _enhTA = ownedElement('pf-enhanced-ta');
+    _enhTA = ownedElement('prompter-ai-enhanced-ta');
 
     // ── Wire events ──────────────────────────────────────────────────────────
-    ownedElement('pf-close-btn').addEventListener('click', function () {
+    ownedElement('prompter-ai-close-btn').addEventListener('click', function () {
       _cancelRequest();
       _closePanel();
     });
-    ownedElement('pf-cancel-btn').addEventListener('click', _cancelRequest);
-    ownedElement('pf-undo-btn').addEventListener('click', _undoReplacement);
-    ownedElement('pf-retry-btn').addEventListener('click', function (event) {
+    ownedElement('prompter-ai-cancel-btn').addEventListener('click', _cancelRequest);
+    ownedElement('prompter-ai-undo-btn').addEventListener('click', _undoReplacement);
+    ownedElement('prompter-ai-retry-btn').addEventListener('click', function (event) {
       if (event.isTrusted && _retry) _enhance(_retry.action, _retry.textOverride);
     });
-    ownedElement('pf-minimize-btn').addEventListener('click', _closePanel);
-    ownedElement('pf-diff-btn').addEventListener('click', _toggleDiff);
-    ownedElement('pf-copy-btn').addEventListener('click', _copyEnhanced);
-    ownedElement('pf-fav-btn').addEventListener('click', _toggleFav);
-    ownedElement('pf-replace-btn').addEventListener('click', _replacePrompt);
-    ownedElement('pf-again-btn').addEventListener('click', _improveAgain);
-    ownedElement('pf-save-btn').addEventListener('click', _saveHistory);
-    ownedElement('pf-export-btn').addEventListener('click', _exportJSON);
+    ownedElement('prompter-ai-minimize-btn').addEventListener('click', _closePanel);
+    ownedElement('prompter-ai-diff-btn').addEventListener('click', _toggleDiff);
+    ownedElement('prompter-ai-copy-btn').addEventListener('click', _copyEnhanced);
+    ownedElement('prompter-ai-fav-btn').addEventListener('click', _toggleFav);
+    ownedElement('prompter-ai-replace-btn').addEventListener('click', _replacePrompt);
+    ownedElement('prompter-ai-again-btn').addEventListener('click', _improveAgain);
+    ownedElement('prompter-ai-save-btn').addEventListener('click', _saveHistory);
+    ownedElement('prompter-ai-export-btn').addEventListener('click', _exportJSON);
 
-    var imprToggle = ownedElement('pf-impr-toggle');
+    var imprToggle = ownedElement('prompter-ai-impr-toggle');
     if (imprToggle) {
       imprToggle.addEventListener('click', function () {
-        var list = ownedElement('pf-impr-list');
+        var list = ownedElement('prompter-ai-impr-list');
         if (!list) return;
         var open = list.style.display !== 'none';
         list.style.display = open ? 'none' : 'block';
         var cnt = S.lastResult && S.lastResult.improvements ? S.lastResult.improvements.length : 0;
-        imprToggle.innerHTML = (open ? '▸' : '▾') + ' Improvements Applied — <span id="pf-impr-count">' + cnt + '</span>';
+        imprToggle.innerHTML = (open ? '▸' : '▾') + ' Improvements Applied — <span id="prompter-ai-impr-count">' + cnt + '</span>';
       });
     }
 
@@ -589,17 +589,17 @@
   function _openPanel() {
     if (!_panel) _createPanel();
     S.panelOpen = true;
-    _widget?.classList.add('pf-panel-open');
+    _widget?.classList.add('prompter-ai-panel-open');
     _panel.inert = false;
     requestAnimationFrame(function () {
-      if (S.panelOpen) _panel?.classList.add('pf-open');
+      if (S.panelOpen) _panel?.classList.add('prompter-ai-open');
     });
   }
 
   function _closePanel() {
     if (_panel) {
-      if (_panel.contains(document.activeElement)) ownedElement('pf-main-widget-btn')?.focus();
-      _panel.classList.remove('pf-open');
+      if (_panel.contains(document.activeElement)) ownedElement('prompter-ai-main-widget-btn')?.focus();
+      _panel.classList.remove('prompter-ai-open');
       _panel.inert = true;
     }
     S.panelOpen = false;
@@ -607,8 +607,8 @@
 
   // ── Panel state views ──────────────────────────────────────────────────────
   function _setView(which) {
-    var views = { idle: '#pf-idle', loading: '#pf-loading', result: '#pf-result', interview: '#pf-interview', error: '#pf-error' };
-    ownedElement('pf-footer').style.display = which === 'result' ? '' : 'none';
+    var views = { idle: '#prompter-ai-idle', loading: '#prompter-ai-loading', result: '#prompter-ai-result', interview: '#prompter-ai-interview', error: '#prompter-ai-error' };
+    ownedElement('prompter-ai-footer').style.display = which === 'result' ? '' : 'none';
     Object.keys(views).forEach(function (k) {
       var el = ownedElement(views[k].slice(1));
       if (el) el.style.display = k === which ? 'block' : 'none';
@@ -618,43 +618,43 @@
   function _showLoading(msg) {
     if (!_panel) _createPanel();
     _setView('loading');
-    var m = ownedElement('pf-loading-msg');
+    var m = ownedElement('prompter-ai-loading-msg');
     if (m && msg) m.textContent = msg;
     _openPanel();
-    ownedElement('pf-cancel-btn').focus();
+    ownedElement('prompter-ai-cancel-btn').focus();
   }
 
   function _showResult(result) {
     if (!_panel) _createPanel();
     _setView('result');
     var engineLabel = { chrome: 'Chrome on-device AI', cloud: 'Cloud provider', rules: 'Local rule-based' };
-    ownedElement('pf-engine-label').textContent =
+    ownedElement('prompter-ai-engine-label').textContent =
       [engineLabel[result.engine] || '', result.engineNotice, S.contextLabel].filter(Boolean).join(' · ');
-    ownedElement('pf-undo-btn').disabled = !S.undo;
+    ownedElement('prompter-ai-undo-btn').disabled = !S.undo;
 
-    var ring = ownedElement('pf-score-ring');
+    var ring = ownedElement('prompter-ai-score-ring');
     if (ring && result.qualityScore !== undefined) ring.innerHTML = scoreRingHTML(Math.min(100, Math.max(0, Number(result.qualityScore) || 0)));
 
-    var intentEl = ownedElement('pf-intent-tag');
+    var intentEl = ownedElement('prompter-ai-intent-tag');
     if (intentEl && result.intent) {
       var col = categoryColor(result.intent.category);
-      intentEl.innerHTML = '<span class="pf-tag" style="background:' + col + '1a;color:' + col +
+      intentEl.innerHTML = '<span class="prompter-ai-tag" style="background:' + col + '1a;color:' + col +
         ';border:1px solid ' + col + '33">' + _esc(result.intent.label || result.intent.category) + '</span>';
     }
 
-    var confEl = ownedElement('pf-confidence');
+    var confEl = ownedElement('prompter-ai-confidence');
     if (confEl && result.intent) confEl.textContent = 'Confidence: ' + result.intent.confidence + '%';
 
-    var expEl = ownedElement('pf-explanation');
+    var expEl = ownedElement('prompter-ai-explanation');
     if (expEl && result.explanation) expEl.textContent = result.explanation;
 
-    var missingCard = ownedElement('pf-missing-card');
-    var missingTags = ownedElement('pf-missing-tags');
+    var missingCard = ownedElement('prompter-ai-missing-card');
+    var missingTags = ownedElement('prompter-ai-missing-tags');
     if (missingCard && missingTags) {
       if (result.missingContext && result.missingContext.length) {
         missingCard.style.display = 'block';
         missingTags.innerHTML = result.missingContext.map(function (m) {
-          return '<span class="pf-tag" style="background:rgba(251,188,5,0.1);color:#fde68a;' +
+          return '<span class="prompter-ai-tag" style="background:rgba(251,188,5,0.1);color:#fde68a;' +
             'border:1px solid rgba(251,188,5,0.2)">' + _esc(m) + '</span>';
         }).join('');
       } else {
@@ -662,16 +662,16 @@
       }
     }
 
-    var imprCard = ownedElement('pf-impr-card');
-    var imprList = ownedElement('pf-impr-list');
-    var imprCount = ownedElement('pf-impr-count');
+    var imprCard = ownedElement('prompter-ai-impr-card');
+    var imprList = ownedElement('prompter-ai-impr-list');
+    var imprCount = ownedElement('prompter-ai-impr-count');
     if (imprCard && result.improvements && result.improvements.length) {
       imprCard.style.display = 'block';
       if (imprCount) imprCount.textContent = result.improvements.length;
       if (imprList) {
         imprList.innerHTML = result.improvements.map(function (imp) {
-          return '<div class="pf-imp-row">' +
-            '<div class="pf-imp-icon">' + (imp.icon || '✓') + '</div>' +
+          return '<div class="prompter-ai-imp-row">' +
+            '<div class="prompter-ai-imp-icon">' + (imp.icon || '✓') + '</div>' +
             '<div><div style="color:#f1f5f9;font-size:11.5px;font-weight:600;margin-bottom:2px">' +
             _esc(imp.type) + '</div>' +
             '<div style="color:rgba(255,255,255,0.4);font-size:11px;line-height:1.4">' +
@@ -682,8 +682,8 @@
       imprCard.style.display = 'none';
     }
 
-    var whyBetterCard = ownedElement('pf-why-better-card');
-    var whyBetterList = ownedElement('pf-why-better-list');
+    var whyBetterCard = ownedElement('prompter-ai-why-better-card');
+    var whyBetterList = ownedElement('prompter-ai-why-better-list');
     if (whyBetterCard && whyBetterList) {
       if (result.whyBetter && result.whyBetter.length) {
         whyBetterCard.style.display = 'block';
@@ -698,8 +698,8 @@
       }
     }
 
-    var asmCard = ownedElement('pf-assumptions-card');
-    var asmList = ownedElement('pf-assumptions-list');
+    var asmCard = ownedElement('prompter-ai-assumptions-card');
+    var asmList = ownedElement('prompter-ai-assumptions-list');
     if (asmCard && asmList) {
       if (result.assumptions && result.assumptions.length) {
         asmCard.style.display = 'block';
@@ -718,12 +718,12 @@
       _enhTA.value = result.enhancedPrompt || '';
       if (_diffView && _diffView.parentNode) { _diffView.remove(); _diffView = null; }
       _enhTA.style.display = '';
-      var diffBtn = ownedElement('pf-diff-btn');
+      var diffBtn = ownedElement('prompter-ai-diff-btn');
       if (diffBtn) diffBtn.classList.remove('active');
       S.showingDiff = false;
     }
 
-    var favBtn = ownedElement('pf-fav-btn');
+    var favBtn = ownedElement('prompter-ai-fav-btn');
     if (favBtn) favBtn.textContent = S.isFavorite ? '★' : '☆';
 
     _openPanel();
@@ -732,7 +732,7 @@
   function _showError(msg) {
     if (!_panel) _createPanel();
     _setView('error');
-    ownedElement('pf-error-message').textContent = msg;
+    ownedElement('prompter-ai-error-message').textContent = msg;
     _openPanel();
   }
 
@@ -740,14 +740,14 @@
   function _toggleDiff() {
     if (!S.lastResult || !S.lastOriginal) return;
     S.showingDiff = !S.showingDiff;
-    var diffBtn = ownedElement('pf-diff-btn');
+    var diffBtn = ownedElement('prompter-ai-diff-btn');
     if (diffBtn) diffBtn.classList.toggle('active', S.showingDiff);
 
     if (S.showingDiff) {
       _enhTA.style.display = 'none';
       if (!_diffView) {
         _diffView = document.createElement('div');
-        _diffView.className = 'pf-diff-view';
+        _diffView.className = 'prompter-ai-diff-view';
         _enhTA.parentNode.insertBefore(_diffView, _enhTA.nextSibling);
       }
       _diffView.innerHTML = wordDiffHTML(S.lastOriginal, S.lastResult.enhancedPrompt || '');
@@ -776,7 +776,7 @@
       return;
     }
     S.undo = { input: input, draft: previous, inserted: readDraft(input), url: location.href };
-    ownedElement('pf-undo-btn').disabled = false;
+    ownedElement('prompter-ai-undo-btn').disabled = false;
     showToast('Prompt replaced', 'success');
     send({ type: 'RECORD_ANALYTICS', platform: PLAT.name, improved: true, action: S.action,
       provider: S.lastResult.engine, category: S.lastResult.intent.category,
@@ -792,7 +792,7 @@
     }
     if (setPromptText(undo.input, undo.draft)) {
       S.undo = null;
-      ownedElement('pf-undo-btn').disabled = true;
+      ownedElement('prompter-ai-undo-btn').disabled = true;
       showToast('Original draft restored', 'success');
     }
   }
@@ -802,7 +802,7 @@
     var text = _enhTA ? _enhTA.value.trim() : '';
     if (!text) return;
     navigator.clipboard.writeText(text).then(function () {
-      var btn = ownedElement('pf-copy-btn');
+      var btn = ownedElement('prompter-ai-copy-btn');
       if (btn) { btn.textContent = '✅'; setTimeout(function () { btn.textContent = '📋'; }, 1600); }
     }).catch(function () { showToast('Clipboard access denied', 'error'); });
   }
@@ -812,7 +812,7 @@
     var favorite = !S.isFavorite;
     if (!await _doSaveHistory(favorite)) return;
     S.isFavorite = favorite;
-    var btn = ownedElement('pf-fav-btn');
+    var btn = ownedElement('prompter-ai-fav-btn');
     if (btn) btn.textContent = favorite ? '★' : '☆';
     showToast(favorite ? 'Saved to favorites ★' : 'Removed from favorites', 'info');
   }
@@ -878,17 +878,17 @@
     _setView('interview');
     _openPanel();
 
-    var progressText = ownedElement('pf-wizard-progress');
-    var progressBar = ownedElement('pf-wizard-progress-bar');
-    var questionCard = ownedElement('pf-interview-question-card');
+    var progressText = ownedElement('prompter-ai-wizard-progress');
+    var progressBar = ownedElement('prompter-ai-wizard-progress-bar');
+    var questionCard = ownedElement('prompter-ai-interview-question-card');
 
-    var builderOriginal = ownedElement('pf-builder-original');
-    var builderAnswers = ownedElement('pf-builder-answers');
-    var builderDraft = ownedElement('pf-builder-draft');
+    var builderOriginal = ownedElement('prompter-ai-builder-original');
+    var builderAnswers = ownedElement('prompter-ai-builder-answers');
+    var builderDraft = ownedElement('prompter-ai-builder-draft');
 
-    var prevBtn = ownedElement('pf-wizard-prev');
-    var submitBtn = ownedElement('pf-interview-submit');
-    var skipBtn = ownedElement('pf-interview-skip');
+    var prevBtn = ownedElement('prompter-ai-wizard-prev');
+    var submitBtn = ownedElement('prompter-ai-interview-submit');
+    var skipBtn = ownedElement('prompter-ai-interview-skip');
 
     var currentStepIndex = 0;
     _selectedAnswers = {};
@@ -972,12 +972,12 @@
       questionCard.innerHTML = '';
 
       var cardInner = document.createElement('div');
-      cardInner.className = 'pf-card';
+      cardInner.className = 'prompter-ai-card';
       cardInner.style.padding = '10px';
       cardInner.style.marginBottom = '6px';
 
       var qTitle = document.createElement('div');
-      qTitle.className = 'pf-label';
+      qTitle.className = 'prompter-ai-label';
       qTitle.style.marginBottom = '6px';
       qTitle.textContent = q.question;
       cardInner.appendChild(qTitle);
@@ -1307,44 +1307,46 @@
       '@keyframes pfWPulse{0%,100%{box-shadow:0 4px 20px rgba(66,133,244,0.4),0 0 0 0 rgba(66,133,244,0.15)}' +
       '60%{box-shadow:0 4px 20px rgba(66,133,244,0.4),0 0 0 8px rgba(66,133,244,0)}}' +
       '@keyframes pfWSpin{to{transform:rotate(360deg)}}' +
-      '#pf-widget{position:fixed;bottom:20px;right:20px;z-index:2147483645;' +
+      '#prompter-ai-widget{position:fixed;bottom:20px;right:20px;z-index:2147483645;' +
       'display:flex;flex-direction:column;align-items:flex-end;gap:7px;' +
       'font-family:Inter,system-ui,sans-serif;cursor:grab}' +
-      '#pf-widget:active{cursor:grabbing}' +
-      '@media (min-width:520px){#pf-widget.pf-panel-open:not(.pf-custom-position){right:410px}}' +
-      '#pf-widget-subs{display:flex;flex-direction:column;gap:5px;align-items:flex-end;' +
+      'body:has(> #pf-widget) > #prompter-ai-widget:not(.prompter-ai-custom-position){bottom:78px}' +
+      '#prompter-ai-widget:active{cursor:grabbing}' +
+      '@media (min-width:520px){#prompter-ai-widget.prompter-ai-panel-open:not(.prompter-ai-custom-position){right:410px}}' +
+      '#prompter-ai-widget-subs{display:flex;flex-direction:column;gap:5px;align-items:flex-end;' +
       'opacity:0;transform:translateY(10px) scale(0.97);pointer-events:none;' +
       'transition:opacity 0.2s,transform 0.2s cubic-bezier(0.34,1.56,0.64,1)}' +
-      '#pf-widget-subs.pf-xs-open{opacity:1;transform:none;pointer-events:auto}' +
-      '.pf-ws-btn{background:rgba(8,14,30,0.96);color:rgba(255,255,255,0.75);' +
+      '#prompter-ai-widget-subs.prompter-ai-xs-open{opacity:1;transform:none;pointer-events:auto}' +
+      '.prompter-ai-ws-btn{background:rgba(8,14,30,0.96);color:rgba(255,255,255,0.75);' +
       'border:1px solid rgba(255,255,255,0.1);padding:6px 13px;border-radius:9px;' +
       'font-size:11px;font-weight:600;cursor:pointer;backdrop-filter:blur(20px);' +
       'transition:all 0.15s;white-space:nowrap;font-family:inherit}' +
-      '.pf-ws-btn:hover{background:rgba(20,30,50,0.98);color:#fff;border-color:rgba(255,255,255,0.2)}' +
-      '#pf-main-widget-btn{width:50px;height:50px;border-radius:14px;border:none;' +
+      '.prompter-ai-ws-btn:hover{background:rgba(20,30,50,0.98);color:#fff;border-color:rgba(255,255,255,0.2)}' +
+      '#prompter-ai-main-widget-btn{width:50px;height:50px;border-radius:14px;border:none;' +
       'background:linear-gradient(135deg,#4285F4,#9333EA);color:#fff;font-size:20px;' +
       'cursor:pointer;animation:pfWPulse 3.5s infinite;' +
       'transition:transform 0.2s,filter 0.2s;' +
       'display:flex;align-items:center;justify-content:center;position:relative}' +
-      '#pf-main-widget-btn:hover{transform:translateY(-2px) scale(1.06);filter:brightness(1.15)}' +
+      '#prompter-ai-main-widget-btn:hover{transform:translateY(-2px) scale(1.06);filter:brightness(1.15)}' +
       '</style>';
 
     _widget = document.createElement('div');
-    _widget.id = 'pf-widget';
+    _widget.id = 'prompter-ai-widget';
+    _widget.dataset.prompterVersion = chrome.runtime.getManifest().version;
     _widget.innerHTML = CSS +
-      '<div id="pf-widget-subs" inert>' +
-        '<button class="pf-ws-btn" id="pf-ws-analyze">🔍 Analyze</button>' +
-        '<button class="pf-ws-btn" id="pf-ws-rewrite">🔄 Rewrite</button>' +
-        '<button class="pf-ws-btn" id="pf-ws-templates">🗂️ Templates</button>' +
-        '<button class="pf-ws-btn" id="pf-ws-capsule">Capsule</button>' +
-        '<button class="pf-ws-btn" id="pf-ws-settings">⚙️ Settings</button>' +
-        '<button class="pf-ws-btn" id="pf-ws-panel" ' +
+      '<div id="prompter-ai-widget-subs" inert>' +
+        '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-analyze">🔍 Analyze</button>' +
+        '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-rewrite">🔄 Rewrite</button>' +
+        '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-templates">🗂️ Templates</button>' +
+        '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-capsule">Capsule</button>' +
+        '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-settings">⚙️ Settings</button>' +
+        '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-panel" ' +
           'style="background:rgba(66,133,244,0.12);border-color:rgba(66,133,244,0.25);color:#93c5fd">' +
           '📊 Assistant Panel</button>' +
       '</div>' +
-      '<button id="pf-main-widget-btn" aria-label="Enhance prompt or open Prompter AI actions" aria-controls="pf-widget-subs" aria-expanded="false" title="Enhance Prompt — Ctrl+Shift+E">' +
+      '<button id="prompter-ai-main-widget-btn" aria-label="Enhance prompt or open Prompter AI actions" aria-controls="prompter-ai-widget-subs" aria-expanded="false" title="Enhance Prompt — Ctrl+Shift+E">' +
         '<span style="font-size:8px;position:absolute;top:2px;opacity:0.35">⠿</span>' +
-        '<span id="pf-wi">✨</span>' +
+        '<span id="prompter-ai-wi">✨</span>' +
       '</button>';
 
     document.body.appendChild(_widget);
@@ -1359,13 +1361,13 @@
       }
     }).catch(function () {});
 
-    var mainBtn = ownedElement('pf-main-widget-btn');
-    var subsEl  = ownedElement('pf-widget-subs');
+    var mainBtn = ownedElement('prompter-ai-main-widget-btn');
+    var subsEl  = ownedElement('prompter-ai-widget-subs');
     var _expanded = false;
 
     function toggleSubs() {
       _expanded = !_expanded;
-      subsEl.classList.toggle('pf-xs-open', _expanded);
+      subsEl.classList.toggle('prompter-ai-xs-open', _expanded);
       subsEl.inert = !_expanded;
       mainBtn.setAttribute('aria-expanded', String(_expanded));
     }
@@ -1432,20 +1434,20 @@
       }
     });
 
-    ownedElement('pf-ws-analyze').addEventListener('click', function (e) {
+    ownedElement('prompter-ai-ws-analyze').addEventListener('click', function (e) {
       if (!e.isTrusted) return;
       e.stopPropagation(); toggleSubs(); _enhance('analyze');
     });
-    ownedElement('pf-ws-rewrite').addEventListener('click', function (e) {
+    ownedElement('prompter-ai-ws-rewrite').addEventListener('click', function (e) {
       if (!e.isTrusted) return;
       e.stopPropagation(); toggleSubs(); _enhance('rewrite');
     });
-    ownedElement('pf-ws-templates').addEventListener('click', function (e) {
+    ownedElement('prompter-ai-ws-templates').addEventListener('click', function (e) {
       if (!e.isTrusted) return;
       e.stopPropagation(); toggleSubs();
       chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', route: '/templates' });
     });
-    ownedElement('pf-ws-capsule').addEventListener('click', function (e) {
+    ownedElement('prompter-ai-ws-capsule').addEventListener('click', function (e) {
       if (!e.isTrusted) return;
       e.stopPropagation();
       toggleSubs();
@@ -1453,12 +1455,12 @@
         showToast(error.message, 'error');
       });
     });
-    ownedElement('pf-ws-settings').addEventListener('click', function (e) {
+    ownedElement('prompter-ai-ws-settings').addEventListener('click', function (e) {
       if (!e.isTrusted) return;
       e.stopPropagation(); toggleSubs();
       chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', route: '/settings' });
     });
-    ownedElement('pf-ws-panel').addEventListener('click', function (e) {
+    ownedElement('prompter-ai-ws-panel').addEventListener('click', function (e) {
       if (!e.isTrusted) return;
       e.stopPropagation(); toggleSubs();
       if (S.panelOpen) _closePanel(); else _openPanel();
@@ -1470,8 +1472,8 @@
   }
 
   function _updateWidgetState(s) {
-    var icon = ownedElement('pf-wi');
-    var btn  = ownedElement('pf-main-widget-btn');
+    var icon = ownedElement('prompter-ai-wi');
+    var btn  = ownedElement('prompter-ai-main-widget-btn');
     if (!icon || !btn) return;
     if (s === 'loading') {
       icon.style.animation = 'pfWSpin 0.75s linear infinite';
@@ -1486,9 +1488,9 @@
 
   function positionWidget(left, top) {
     if (!_widget) return;
-    _widget.classList.add('pf-custom-position');
+    _widget.classList.add('prompter-ai-custom-position');
     var width = _widget.offsetWidth || 48;
-    var height = ownedElement('pf-main-widget-btn')?.offsetHeight || 48;
+    var height = ownedElement('prompter-ai-main-widget-btn')?.offsetHeight || 48;
     _widget.style.left = Math.max(0, Math.min(left, innerWidth - width)) + 'px';
     _widget.style.top = Math.max(0, Math.min(top, innerHeight - height)) + 'px';
     _widget.style.bottom = 'auto';
@@ -1505,7 +1507,7 @@
     if (!_widget) return;
     for (var i = 0; i < PLAT.inputSelectors.length; i++) {
       if (target.matches && target.matches(PLAT.inputSelectors[i])) {
-        var btn = ownedElement('pf-main-widget-btn');
+        var btn = ownedElement('prompter-ai-main-widget-btn');
         if (btn) {
           btn.style.filter = 'brightness(1.15) saturate(1.3)';
           setTimeout(function() { if (btn) btn.style.filter = ''; }, 600);
