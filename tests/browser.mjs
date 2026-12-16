@@ -79,6 +79,10 @@ async function verifyMockCloud(app, worker) {
     chrome.runtime.sendMessage({ type: 'GET_ENHANCEMENT', ...input }), { requestId, prompt, conversationContext });
 
   try {
+    const clarification = await request('cloud-clarification', 'Explain this error');
+    assert.equal(clarification.result?.engine, 'rules');
+    assert.equal(clarification.result?.interviewQuestions[0]?.id, 'referent');
+    assert.equal(await worker.evaluate(() => globalThis.qaCloud.requests.length), 0);
     const success = await request('cloud-success', 'Build a React dashboard', 'Context fixture');
     assert.equal(success.result?.engine, 'cloud');
     assert.equal(success.result.enhancedPrompt, 'Cloud fixture result');
@@ -197,6 +201,25 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await app.getByRole('button', { name: 'Copy enhancement request' }).click();
     await app.getByText('Request copied. Paste it into the saved chat and review it before sending.').waitFor();
     await app.getByText('Use a dedicated enhancement chat').click();
+    await app.getByText('Capsule · Continue in a new chat', { exact: true }).click();
+    await app.getByRole('textbox', { name: 'Goal', exact: true }).fill('Finish a short astronomy lesson');
+    await app.getByRole('textbox', { name: 'Decisions and constraints', exact: true }).fill('Three sentences for a ten-year-old.');
+    await app.getByRole('textbox', { name: 'Selected context', exact: true }).fill('The examples use everyday words.');
+    await app.getByRole('textbox', { name: 'Next step', exact: true }).fill('Write the final explanation.');
+    const preview = app.getByRole('textbox', { name: /capsule preview/i });
+    assert.match(await preview.inputValue(), /### Next step\nWrite the final explanation\./);
+    await app.getByRole('button', { name: 'Copy Capsule', exact: true }).click();
+    await app.getByText('Capsule copied. Paste it into the new chat and review before sending.').waitFor();
+    await app.getByRole('button', { name: 'Save Capsule locally' }).click();
+    await app.getByText('Capsule saved on this device.').waitFor();
+    const destinations = app.getByRole('navigation', { name: 'Continue in a new chat' });
+    assert.deepEqual(await Promise.all(['Open ChatGPT', 'Open Gemini', 'Open Claude']
+      .map(name => destinations.getByRole('link', { name }).getAttribute('href'))),
+    ['https://chatgpt.com/', 'https://gemini.google.com/app', 'https://claude.ai/new']);
+    await app.getByRole('textbox', { name: 'Selected context', exact: true }).fill('password: example-test-secret');
+    await app.getByRole('button', { name: 'Copy Capsule', exact: true }).click();
+    await app.getByText('Possible credentials detected. Remove them from the Capsule first.').waitFor();
+    await app.getByText('Capsule · Continue in a new chat', { exact: true }).click();
     assert.ok(!saved?.apiKey);
     assert.ok(Object.values(saved?.providerKeys ?? {}).every((key) => !key));
     await app.getByRole('textbox', { name: 'Your prompt' }).fill(original);
@@ -220,6 +243,14 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await first.locator(widget).waitFor();
     t.diagnostic(`Fixture navigation to widget visibility: ${Math.round(performance.now() - fixtureStart)} ms`);
     assert.equal(await first.locator('#pf-widget').count(), 1);
+    await first.locator(widget).click({ button: 'right' });
+    const capsulePageReady = context.waitForEvent('page');
+    await first.getByRole('button', { name: 'Capsule', exact: true }).click();
+    const capsulePage = await capsulePageReady;
+    await waitForValue(capsulePage, 'textarea', 'Finish a short astronomy lesson');
+    assert.equal(await capsulePage.getByRole('textbox', { name: 'Goal', exact: true }).inputValue(),
+      'Finish a short astronomy lesson');
+    await capsulePage.close();
     await first.locator(editor).fill(original);
     const result = await enhance(first);
     t.diagnostic(`First widget click to result with no configured key: ${result.elapsed} ms`);
@@ -296,13 +327,13 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     assert.deepEqual(errors, [], 'no uncaught page or extension console errors');
 
     const persisted = await worker.evaluate(() =>
-      chrome.storage.local.get(['prompter_settings', 'prompter_history']));
+      chrome.storage.local.get(['prompter_settings', 'prompter_history', 'prompter_capsule']));
     assert.ok(persisted.prompter_history.length > 0, 'enhancements were saved to history');
     await context.close();
     context = await launch();
     const restarted = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     assert.deepEqual(await restarted.evaluate(() =>
-      chrome.storage.local.get(['prompter_settings', 'prompter_history'])), persisted);
+      chrome.storage.local.get(['prompter_settings', 'prompter_history', 'prompter_capsule'])), persisted);
     t.diagnostic('Settings and enhancement history persisted after Chromium restarted.');
   } finally {
     await context?.close();

@@ -1336,6 +1336,7 @@
         '<button class="pf-ws-btn" id="pf-ws-analyze">🔍 Analyze</button>' +
         '<button class="pf-ws-btn" id="pf-ws-rewrite">🔄 Rewrite</button>' +
         '<button class="pf-ws-btn" id="pf-ws-templates">🗂️ Templates</button>' +
+        '<button class="pf-ws-btn" id="pf-ws-capsule">Capsule</button>' +
         '<button class="pf-ws-btn" id="pf-ws-settings">⚙️ Settings</button>' +
         '<button class="pf-ws-btn" id="pf-ws-panel" ' +
           'style="background:rgba(66,133,244,0.12);border-color:rgba(66,133,244,0.25);color:#93c5fd">' +
@@ -1443,6 +1444,14 @@
       if (!e.isTrusted) return;
       e.stopPropagation(); toggleSubs();
       chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', route: '/templates' });
+    });
+    ownedElement('pf-ws-capsule').addEventListener('click', function (e) {
+      if (!e.isTrusted) return;
+      e.stopPropagation();
+      toggleSubs();
+      send({ type: 'OPEN_ROUTE', route: '/capsule' }).catch(function (error) {
+        showToast(error.message, 'error');
+      });
     });
     ownedElement('pf-ws-settings').addEventListener('click', function (e) {
       if (!e.isTrusted) return;

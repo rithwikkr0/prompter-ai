@@ -207,9 +207,12 @@ async function enhance(message, sender, signal) {
   } else if (!config.apiKey) {
     notice = 'No cloud key is configured. Used a local engine.';
   } else {
+    const fallback = await engine.enhance({ ...options, mode: 'rules' });
+    if (options.action === 'enhance' && fallback.interviewQuestions?.length) {
+      return { ...fallback, engineNotice: 'Clarification prepared locally. No cloud request was made.' };
+    }
     try {
       const raw = await cloudRequest(config, system, input, AbortSignal.any([signal, AbortSignal.timeout(20000)]));
-      const fallback = await engine.enhance({ ...options, mode: 'rules' });
       return { ...engine.normalizeResult(raw, fallback), engine: 'cloud', targetModel: config.provider };
     } catch (error) {
       signal.throwIfAborted();
@@ -311,7 +314,7 @@ async function handle(message, sender, senderKey) {
       return {};
     }
     case 'OPEN_ROUTE':
-      if (!['/', '/templates', '/settings'].includes(message.route)) return null;
+      if (!['/', '/templates', '/settings', '/capsule'].includes(message.route)) return null;
       await openRoute(message.route);
       return {};
     case 'GET_HEALTH': {

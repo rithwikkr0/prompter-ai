@@ -26,3 +26,15 @@ To remove Prompter AI, export any history or presets you want to keep, then choo
 In the Dashboard, expand **Use a dedicated enhancement chat**. Select ChatGPT, Gemini, or Claude and save the private conversation URL for that provider. Type a draft, select **Copy enhancement request**, then open the saved chat. Paste, review and send the request yourself. Copy the reply back into Prompter AI if you want to refine it further.
 
 Conversation links are stored locally. Opening a saved link sends no draft text. The provider's account and usage limits apply when you submit a request.
+
+## Continue a conversation with Capsule (2.4.0 candidate)
+
+Open **Capsule** on the Dashboard or in the floating widget menu. Enter the goal,
+decisions, relevant excerpts, and next step. Review the preview, then select
+**Copy Capsule** and paste it into a fresh conversation on the same service or
+another provider. Review the text at the destination before sending it.
+
+Capsule formats only the material you supply, without a model request. **Save
+Capsule locally** keeps the current handoff across browser restarts. To remove a
+saved handoff, clear the fields and save the empty Capsule. Moving to a new chat
+does not reset service-wide account limits.

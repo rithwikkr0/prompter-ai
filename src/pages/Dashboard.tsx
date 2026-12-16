@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Sparkles, Zap, TrendingUp, Star, Globe } from 'lucide-react';
+import { Capsule } from '../components/Capsule';
 import { EnhancementChat } from '../components/EnhancementChat';
 import { PromptInput } from '../components/PromptInput';
 import { ResultsPanel } from '../components/ResultsPanel';
@@ -177,6 +178,7 @@ export function DashboardPage() {
       <PromptInput onTemplateOpen={() => setTemplateOpen(true)} />
 
       <EnhancementChat prompt={state.currentPrompt} />
+      <Capsule />
 
       {/* Results */}
       <ResultsPanel />

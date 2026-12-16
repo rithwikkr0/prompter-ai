@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] — Release candidate
+
+- Added a local Capsule for carrying selected context, decisions, and next steps into a new chat.
+- Ask supported clarification questions locally before calling an optional cloud provider.
+
 ## [2.3.0] - 2026-12-16
 
 ### Added

@@ -1,3 +1,4 @@
+import { EMPTY_CAPSULE } from '../utils/capsule.ts';
 import { HistoryEntrySchema, UserMemorySchema, UserSettingsSchema, type UserSettings, type HistoryEntry, type Template, type AnalyticsEntry, type InterviewPreferences, type WidgetPosition, type UserMemory } from '../types/index.ts';
 import '../../extension/local-engine.js';
 
@@ -131,6 +132,9 @@ export const DEFAULT_SETTINGS: UserSettings = UserSettingsSchema.parse({});
 
 
 export const storage = {
+  getCapsule: () => get('prompter_capsule', EMPTY_CAPSULE),
+  saveCapsule: (capsule: typeof EMPTY_CAPSULE) => set('prompter_capsule', capsule),
+
   // Settings
   async getSettings(): Promise<UserSettings> {
     const saved = await get<Partial<UserSettings> | null>(KEYS.SETTINGS, null, LEGACY_KEYS.SETTINGS);

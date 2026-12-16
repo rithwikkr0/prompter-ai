@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 import { Layout } from './components/Layout';
 import { SettingsProvider, EnhancementProvider, useSettings } from './contexts';
+import { Capsule } from './components/Capsule';
 import { DashboardPage } from './pages/Dashboard';
 import { HistoryPage } from './pages/History';
 import { TemplatesPage } from './pages/Templates';
@@ -65,6 +66,7 @@ function AppRoutes() {
         <Route index element={<DashboardPage />} />
         <Route path="/enhance" element={<DashboardPage />} />
         <Route path="/interview" element={<DashboardPage />} />
+        <Route path="/capsule" element={<Capsule initiallyOpen />} />
         <Route path="/memory" element={<MemoryPage />} />
         <Route path="/benchmark" element={<BenchmarkPage />} />
         <Route path="/history" element={<HistoryPage />} />
