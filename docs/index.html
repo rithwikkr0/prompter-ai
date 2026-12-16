@@ -42,7 +42,7 @@
 
     <section id="demo" class="card demo">
       <h2>Try local prompt structuring</h2>
-      <p>This website demo formats the text you enter using simple rules and runs in your browser. On supported Chrome devices, the installed extension can generate edits with Gemini Nano.</p>
+      <p>This website demo formats the text you enter using simple rules and runs in your browser. The installed extension works offline with local rules. Gemini Nano integration is experimental and depends on Chrome device eligibility.</p>
       <form id="demo-form">
         <label for="prompt">Your prompt</label>
         <textarea id="prompt" rows="3" maxlength="1000" required placeholder="Write a professional email about moving a meeting"></textarea>
@@ -83,7 +83,7 @@
 
     <section id="faq">
       <h2>Frequently asked questions</h2>
-      <details class="card"><summary>Which engine will run?</summary><p>Automatic mode uses Chrome’s on-device Prompt API when the model is ready and the browser supports it. Where on-device AI is unavailable, the extension uses an offline rules engine. Chrome manages the initial model download. Check <a href="https://developer.chrome.com/docs/ai/get-started">Google’s device requirements</a> for eligibility.</p></details>
+      <details class="card"><summary>Which engine will run?</summary><p>Automatic mode uses Chrome’s on-device Prompt API when the model is ready and the browser supports it. Where on-device AI is unavailable, the extension uses an offline rules engine. Gemini Nano is experimental in this release. Chrome manages the initial model download and requires at least 22 GB of free space on the profile volume. Check <a href="https://developer.chrome.com/docs/ai/get-started">Google’s device requirements</a> for eligibility.</p></details>
       <details class="card"><summary>Can I connect an API provider?</summary><p>Yes. In Settings, select Gemini, OpenAI, Anthropic, Groq or OpenRouter and enter your own API key. Cloud mode sends request data to the provider you choose, which may charge for usage. <a href="https://github.com/rithwikkr0/prompter-ai/blob/master/docs/api-guide.md">Read the provider guide</a>.</p></details>
       <details class="card"><summary>Why is the widget missing?</summary><p>Refresh the chat after loading the extension. Check that Prompter AI is enabled and has site access. If the chat layout has changed, open Prompter AI from the toolbar and use the editor. <a href="https://github.com/rithwikkr0/prompter-ai/issues">Report a broken platform</a>.</p></details>
       <details class="card"><summary>How do I update or uninstall?</summary><p>Back up any data you want to keep before a change. Extract a newer release, replace the runtime files in the same loaded directory, then choose <strong>Reload</strong> on the extension card and refresh open chats. Choose <strong>Remove</strong> on the same card to uninstall.</p></details>

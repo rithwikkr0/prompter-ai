@@ -11,9 +11,9 @@
     ['coding', /\b(?:code|build|implement|implementation|react|flutter|android|unity|python|dashboard|application)\b/i, 'Build a technical solution'],
     ['writing', /\b(?:write|draft|rewrite|summari[sz]e|story|essay)\b/i, 'Write or revise text'],
   ];
-  const tasks = /\b(?:write|make|draft|build|fix|review|create|explain|design|analyze|debug|rewrite|summari[sz]e|translate|develop|implement|compare|improve|continue|give|generate)\b/i;
+  const tasks = /\b(?:write|make|draft|build|fix|review|create|explain|design|analyze|debug|rewrite|summari[sz]e|translate|develop|implement|compare|research|improve|continue|give|generate)\b/i;
   const greeting = /^(?:hi|hey|hello|thanks|thank you|hola|bonjour|hallo|こんにちは)[!.,?\s]*$/iu;
-  const demonstrative = /^(?:improve|redo|revise|rewrite|explain|fix|summari[sz]e)\s+(?:this|that|it|the (?:selected text|error))[.!?\s]*$/i;
+  const demonstrative = /^(?:improve|redo|revise|rewrite|explain|fix|summari[sz]e)\s+(?:this|that|it|(?:the|this|that) (?:selected text|error))[.!?\s]*$/i;
   const credential = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-(?:proj-|ant-|or-v1-)?[a-z0-9_-]{16,}|AIza[0-9a-z_-]{30,}|AQ\.[0-9a-z_-]{20,}|gh[pousr]_[a-z0-9]{20,}|github_pat_[a-z0-9_]{24,}|gsk_[a-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[baprs]-[a-z0-9-]{12,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b/i;
   const assignedSecret = /\b(?:pass(?:word|phrase)|secret(?:[_ -]?key)?|(?:api|access|auth)[_ -]?(?:key|token))["']?\s*[:=]\s*(?:"[^"\r\n]{4,}"|'[^'\r\n]{4,}'|[^\s,;<>{}[\]"']{4,})|\bauthorization\s*:\s*bearer\s+\S{6,}/i;
   const availabilityOptions = {
