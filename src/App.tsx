@@ -53,9 +53,7 @@ function AppRoutes() {
 
   if (!isLoaded) return <LoadingScreen />;
 
-  // First-time user: no API key AND onboarding not acknowledged
-  const needsOnboarding =
-    !settings.apiKey && !(settings as Record<string, unknown>).onboardingDone;
+  const needsOnboarding = !settings.onboardingDone && !settings.apiKey;
 
   return (
     <Routes>
@@ -65,6 +63,8 @@ function AppRoutes() {
       {/* Main app — Layout uses Outlet so nested routes always render */}
       <Route element={needsOnboarding ? <Navigate to="/onboarding" replace /> : <Layout />}>
         <Route index element={<DashboardPage />} />
+        <Route path="/enhance" element={<DashboardPage />} />
+        <Route path="/interview" element={<DashboardPage />} />
         <Route path="/memory" element={<MemoryPage />} />
         <Route path="/benchmark" element={<BenchmarkPage />} />
         <Route path="/history" element={<HistoryPage />} />

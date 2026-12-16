@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Generated release and website output
+extension/assets/
+release/*.zip
+site-dist/
+.env
+.env.*
+release/*.zip.sha256

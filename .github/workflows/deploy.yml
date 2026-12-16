@@ -1,62 +1,68 @@
-name: Deploy to GitHub Pages
+name: Verify Prompter AI
 
 on:
+  pull_request:
   push:
-    branches:
-      - main
-      - master
+    branches: [master]
+    tags: ['v*']
   workflow_dispatch:
 
-# Allow the workflow to write to GitHub Pages
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-# Only one deployment at a time
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
-  build-and-deploy:
+  verify:
     runs-on: ubuntu-latest
-
     steps:
-      # 1. Check out the repo
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      # 2. Set up Node.js
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
         with:
-          node-version: '20'
-          cache: 'npm'
-
-      # 3. Install dependencies
-      - name: Install dependencies
-        run: npm install
-
-      # 4. Build the app (TypeScript compile + Vite build)
-      - name: Build
-        run: npm run build
-
-      # 5. Upload the built dist/ as a GitHub Pages artifact
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
-          path: dist/
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm run package -- -SkipBuild
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installable-extension
+          path: |
+            release/Prompter-AI-v*.zip
+            release/Prompter-AI-v*.zip.sha256
+          if-no-files-found: error
+      - name: Prepare website
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          release_zip="Prompter-AI-v${version}.zip"
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" --jq "(.draft | not) and (.prerelease | not) and any(.assets[]; .name == \"$release_zip\")")
+          test "$published" = true
+          node scripts/build-site.js
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+        with:
+          path: site-dist/
 
-  # Separate deploy job (uses GitHub's built-in Pages deployment)
   deploy:
-    needs: build-and-deploy
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    needs: verify
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-
     steps:
-      - name: Deploy to GitHub Pages
+      - uses: actions/deploy-pages@v4
         id: deployment
-        uses: actions/deploy-pages@v4

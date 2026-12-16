@@ -5,17 +5,23 @@ import path from 'path';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // Use '/prompter-ai/' for GitHub Pages (must match your repo name).
-  // For local dev or custom domains, change to '/'
-  base: '/prompter-ai/',
+  base: './',
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
   },
   build: {
     outDir: 'dist',
     target: 'es2020',
     sourcemap: false,
+    rolldownOptions: {
+      output: {
+        entryFileNames: 'assets/[name].js',
+        assetFileNames: asset => asset.names.includes('index.css')
+          ? 'assets/index.css'
+          : 'assets/[name]-[hash][extname]',
+      },
+    },
   },
 });

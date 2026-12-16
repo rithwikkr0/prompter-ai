@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Prompter AI",
   "short_name": "Prompter",
-  "version": "2.0.0",
+  "version": "2.3.0",
   "description": "AI-powered prompt engineering assistant that enhances prompts directly inside AI platforms.",
   "icons": {
     "16": "icons/icon16.png",
@@ -20,27 +20,14 @@
   },
   "permissions": [
     "storage",
-    "activeTab",
-    "scripting",
     "contextMenus",
     "clipboardWrite",
-    "notifications",
-    "tabs",
-    "sidePanel",
-    "unlimitedStorage"
+    "sidePanel"
   ],
   "side_panel": {
-    "default_path": "popup.html"
+    "default_path": "popup.html?context=sidepanel"
   },
   "host_permissions": [
-    "https://gemini.google.com/*",
-    "https://chat.openai.com/*",
-    "https://chatgpt.com/*",
-    "https://claude.ai/*",
-    "https://www.perplexity.ai/*",
-    "https://copilot.microsoft.com/*",
-    "https://x.com/*",
-    "https://grok.com/*",
     "https://generativelanguage.googleapis.com/*",
     "https://api.openai.com/*",
     "https://api.groq.com/*",
@@ -59,10 +46,13 @@
         "https://claude.ai/*",
         "https://www.perplexity.ai/*",
         "https://copilot.microsoft.com/*",
+        "https://copilot.com/*",
         "https://x.com/*",
         "https://grok.com/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "css": [],
       "run_at": "document_idle",
       "all_frames": false
@@ -77,11 +67,5 @@
       "description": "Enhance the current prompt with Prompter AI"
     }
   },
-  "web_accessible_resources": [
-    {
-      "resources": ["icons/*", "assets/*"],
-      "matches": ["<all_urls>"]
-    }
-  ],
   "offline_enabled": true
 }

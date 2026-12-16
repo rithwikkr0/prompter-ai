@@ -1,7 +1,6 @@
 import fs from 'fs';
-import path from 'path';
 
-const cssPath = 'C:/Users/rithw/.gemini/antigravity/scratch/promptforge-ai/src/index.css';
+const cssPath = new URL('../src/index.css', import.meta.url);
 const css = fs.readFileSync(cssPath, 'utf8');
 
 const regex = /([^{]+)\{[^}]*\}/g;

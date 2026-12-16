@@ -1,7 +1,12 @@
-import type { UserSettings, HistoryEntry, Template, AnalyticsEntry, InterviewPreferences, WidgetPosition, UserMemory } from '../types';
+import { HistoryEntrySchema, UserMemorySchema, UserSettingsSchema, type UserSettings, type HistoryEntry, type Template, type AnalyticsEntry, type InterviewPreferences, type WidgetPosition, type UserMemory } from '../types/index.ts';
+import '../../extension/local-engine.js';
 
 // ─── Chrome type shim (works in both extension and PWA contexts) ──────────────
 declare const chrome: {
+  runtime?: {
+    sendMessage: (message: Record<string, unknown>, callback: (response: { success?: boolean; error?: string } | undefined) => void) => void;
+    lastError?: { message: string };
+  };
   storage: {
     local: {
       get: (keys: string[], callback: (result: Record<string, unknown>) => void) => void;
@@ -25,6 +30,48 @@ const LEGACY_KEYS = {
 // ─── Chrome Storage Detection ─────────────────────────────────────────────────
 const isChromeExtension = (): boolean =>
   typeof chrome !== 'undefined' && !!chrome?.storage?.local;
+
+function historyWorker(message: Record<string, unknown>): Promise<void> | undefined {
+  if (!isChromeExtension() || !chrome?.runtime?.sendMessage) return;
+  const runtime = chrome.runtime;
+  return new Promise((resolve, reject) => {
+    runtime.sendMessage(message, (response) => {
+      if (runtime.lastError || !response?.success) {
+        reject(new Error(response?.error || 'Could not update extension history.'));
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
+function normalizeHistoryEntry(value: unknown): HistoryEntry | undefined {
+  const parsed = HistoryEntrySchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  if (!value || typeof value !== 'object') return;
+  const legacy = value as Record<string, unknown>;
+  if (typeof legacy.original !== 'string' || !legacy.original.trim() || legacy.original.length > 24000 ||
+      typeof legacy.enhanced !== 'string' || !legacy.enhanced.trim()) return;
+  const timestamp = typeof legacy.timestamp === 'string' ? Date.parse(legacy.timestamp) : legacy.timestamp;
+  const local = globalThis.PrompterLocalEngine.ruleBasedEnhancement({ prompt: legacy.original, skipInterview: true });
+  const { engine, ...analysis } = local;
+  const migrated = HistoryEntrySchema.safeParse({
+    id: legacy.id, platform: legacy.platform, timestamp,
+    originalPrompt: legacy.original, enhancedPrompt: legacy.enhanced,
+    result: { ...analysis, enhancedPrompt: legacy.enhanced, explanation: 'Restored from legacy history.' },
+    isFavorite: legacy.favorite === true,
+  });
+  if (migrated.success) return migrated.data;
+}
+
+async function getHistory(): Promise<HistoryEntry[]> {
+  const values = await get<unknown>(KEYS.HISTORY, [], LEGACY_KEYS.HISTORY);
+  if (!Array.isArray(values)) return [];
+  return values.flatMap((value) => {
+    const entry = normalizeHistoryEntry(value);
+    return entry ? [entry] : [];
+  });
+}
 
 // ─── Generic Get with Auto-Migration ──────────────────────────────────────────
 async function get<T>(key: string, fallback: T, legacyKey?: string): Promise<T> {
@@ -79,60 +126,67 @@ async function set<T>(key: string, value: T): Promise<void> {
 }
 
 // ─── Settings ─────────────────────────────────────────────────────────────────
-const DEFAULT_SETTINGS: UserSettings = {
-  apiKey: '',
-  theme: 'system',
-  preferredModel: 'gemini-2.5-flash',
-  autoEnhance: false,
-  language: 'en',
-  keyboardShortcut: 'Ctrl+Shift+E',
-  provider: 'gemini',
-  targetProfile: 'gemini',
-  developerMode: false,
-  safetyChecksEnabled: true,
-  contextMode: 'full_conversation',
-  providerKeys: {
-    gemini: '',
-    openai: '',
-    anthropic: '',
-    groq: '',
-    openrouter: '',
-  },
-  providerModels: {
-    gemini: 'gemini-2.5-flash',
-    openai: 'gpt-4o-mini',
-    anthropic: 'claude-3-5-haiku-20241022',
-    groq: 'llama-3.3-70b-versatile',
-    openrouter: 'google/gemini-2.5-flash',
-  },
-};
+export const DEFAULT_SETTINGS: UserSettings = UserSettingsSchema.parse({});
 
 
 
 export const storage = {
   // Settings
-  getSettings: () => get<UserSettings>(KEYS.SETTINGS, DEFAULT_SETTINGS, LEGACY_KEYS.SETTINGS),
+  async getSettings(): Promise<UserSettings> {
+    const saved = await get<Partial<UserSettings> | null>(KEYS.SETTINGS, null, LEGACY_KEYS.SETTINGS);
+    const parsed = UserSettingsSchema.safeParse(saved ?? {});
+    if (!parsed.success) return DEFAULT_SETTINGS;
+    const settings = parsed.data;
+    const activeProvider = settings.provider in DEFAULT_SETTINGS.providerKeys ? settings.provider : 'gemini';
+    return {
+      ...settings,
+      provider: activeProvider,
+      providerKeys: {
+        ...DEFAULT_SETTINGS.providerKeys,
+        ...settings.providerKeys,
+        [activeProvider]: settings.providerKeys[activeProvider] || settings.apiKey,
+      },
+      providerModels: {
+        ...DEFAULT_SETTINGS.providerModels,
+        ...settings.providerModels,
+        [activeProvider]: saved?.providerModels?.[activeProvider] || saved?.preferredModel || DEFAULT_SETTINGS.providerModels[activeProvider],
+      },
+    };
+  },
   saveSettings: (settings: UserSettings) => set(KEYS.SETTINGS, settings),
 
   // History
-  getHistory: () => get<HistoryEntry[]>(KEYS.HISTORY, [], LEGACY_KEYS.HISTORY),
+  getHistory,
   async addHistoryEntry(entry: HistoryEntry): Promise<void> {
-    const history = await get<HistoryEntry[]>(KEYS.HISTORY, [], LEGACY_KEYS.HISTORY);
+    if (globalThis.PrompterLocalEngine.containsSensitiveData(entry.originalPrompt) ||
+        globalThis.PrompterLocalEngine.containsSensitiveData(entry.enhancedPrompt)) return;
+    const request = historyWorker({
+      type: 'SAVE_HISTORY', id: entry.id, result: entry.result, original: entry.originalPrompt,
+      enhanced: entry.enhancedPrompt, favorite: entry.isFavorite, platform: entry.platform,
+    });
+    if (request) return request;
+    const history = await getHistory();
     const updated = [entry, ...history].slice(0, 100); // max 100 entries
     await set(KEYS.HISTORY, updated);
   },
   async removeHistoryEntry(id: string): Promise<void> {
-    const history = await get<HistoryEntry[]>(KEYS.HISTORY, [], LEGACY_KEYS.HISTORY);
+    const request = historyWorker({ type: 'UPDATE_HISTORY', operation: 'remove', id });
+    if (request) return request;
+    const history = await getHistory();
     await set(KEYS.HISTORY, history.filter((h) => h.id !== id));
   },
   async toggleFavorite(id: string): Promise<void> {
-    const history = await get<HistoryEntry[]>(KEYS.HISTORY, [], LEGACY_KEYS.HISTORY);
+    const request = historyWorker({ type: 'UPDATE_HISTORY', operation: 'favorite', id });
+    if (request) return request;
+    const history = await getHistory();
     await set(
       KEYS.HISTORY,
       history.map((h) => (h.id === id ? { ...h, isFavorite: !h.isFavorite } : h)),
     );
   },
   async clearHistory(): Promise<void> {
+    const request = historyWorker({ type: 'UPDATE_HISTORY', operation: 'clear' });
+    if (request) return request;
     await set(KEYS.HISTORY, []);
   },
 
@@ -153,12 +207,20 @@ export const storage = {
 
   // Export / Import
   async exportHistory(): Promise<string> {
-    const history = await get<HistoryEntry[]>(KEYS.HISTORY, [], LEGACY_KEYS.HISTORY);
+    const history = await getHistory();
     return JSON.stringify(history, null, 2);
   },
   async importHistory(json: string): Promise<void> {
-    const data = JSON.parse(json) as HistoryEntry[];
-    const current = await get<HistoryEntry[]>(KEYS.HISTORY, [], LEGACY_KEYS.HISTORY);
+    const values: unknown = JSON.parse(json);
+    if (!Array.isArray(values) || values.length > 1000) throw new Error('Invalid history backup.');
+    const data = values.map((entry) => {
+      const normalized = normalizeHistoryEntry(entry);
+      if (!normalized) throw new Error('Invalid history entry in backup.');
+      return normalized;
+    });
+    const request = historyWorker({ type: 'UPDATE_HISTORY', operation: 'import', entries: data.slice(0, 100) });
+    if (request) return request;
+    const current = await getHistory();
     const merged = [...data, ...current]
       .filter((v, i, a) => a.findIndex((x) => x.id === v.id) === i)
       .slice(0, 100);
@@ -192,6 +254,7 @@ export const storage = {
   },
 
   // AI Prompt Memory
+  getSavedMemory: () => get<UserMemory | undefined>('prompter_user_memory', undefined),
   getMemory: () => get<UserMemory>('prompter_user_memory', {
     preferredProvider: 'gemini',
     preferredModel: 'gemini-2.5-flash',
@@ -225,7 +288,7 @@ export const storage = {
     return JSON.stringify(mem, null, 2);
   },
   async importMemory(json: string): Promise<void> {
-    const parsed = JSON.parse(json) as UserMemory;
+    const parsed = UserMemorySchema.parse(JSON.parse(json));
     await set('prompter_user_memory', parsed);
   },
 

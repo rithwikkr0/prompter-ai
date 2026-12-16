@@ -1,60 +1,22 @@
----
-layout: default
-title: Installation Guide
----
+# Installation guide
 
-# Installation Guide 🚀
+1. [Download the latest release](https://github.com/rithwikkr0/prompter-ai/releases/latest) and extract the versioned `Prompter-AI-v*.zip` asset. Keep the extracted folder in a stable location.
+2. Open `chrome://extensions`. On Edge use `edge://extensions`. On Brave use `brave://extensions`.
+3. Enable **Developer mode**, choose **Load unpacked**, and select the extracted folder that directly contains `manifest.json`.
+4. Open the browser’s Extensions menu and pin **Prompter AI**. Refresh any supported AI tabs that you had open.
+5. Open Prompter AI and try automatic mode. The [provider guide](api-guide.md) explains optional model or key setup.
 
-Prompter AI is distributed as a developer-loadable Chrome Extension directory. Follow these steps to build and load it.
+This release uses manual Developer mode installation. Browser and administrator policies can restrict that installation method.
 
-## Method 1: Load from Source (Recommended)
+## Updates and removal
 
-To run the latest version of Prompter AI built directly from source:
+To update, back up data you want to keep, extract the new ZIP elsewhere and replace the contents of the original loaded folder with the new runtime files. Reload Prompter AI on the extensions page and refresh open chat tabs. Retaining the same loaded path helps keep the existing extension identity and settings.
 
-### Step 1: Clone the Repository
-```bash
-git clone https://github.com/rithwikkr0/prompter-ai.git
-cd prompter-ai
-```
+To remove Prompter AI, export any history or presets you want to keep, then choose **Remove** on its browser extensions card. You can delete the extracted folder afterward.
 
-### Step 2: Install Development Dependencies
-Ensure you have Node.js (v18+) installed.
-```bash
-npm install
-```
+## Troubleshooting
 
-### Step 3: Build the Extension
-Run the Vite compiler script:
-```bash
-npm run build
-```
-This compiles the React SPA popup and copies built bundles into the `/extension/assets` directory.
-
-### Step 4: Load into Chrome
-1. Open Google Chrome and navigate to `chrome://extensions/`
-2. Toggle the **Developer mode** switch in the top-right corner.
-3. Click the **Load unpacked** button.
-4. Select the `extension/` folder inside your cloned repository.
-
----
-
-## Method 2: Download Release ZIP
-
-If you want to use a pre-packaged release without cloning code:
-
-1. Download the latest `Prompter-AI-v2.0.0.zip` file from the repository [Releases section](https://github.com/rithwikkr0/prompter-ai/releases).
-2. Unzip the file locally.
-3. Open `chrome://extensions/` and toggle **Developer Mode** on.
-4. Click **Load unpacked** and select the unzipped directory containing `manifest.json`.
-
----
-
-## Troubleshooting Common Issues
-
-### 1. "Manifest is missing or unreadable"
-Make sure you chose the `extension/` subfolder when loading, not the root project folder. The root folder contains the React source code, while the subfolder contains the compiled extension manifest.
-
-### 2. Widget does not show up on ChatGPT or Gemini
-- Ensure you reload the AI chat page once after loading the extension.
-- Verify the extension has site access by clicking the puzzle icon in the Chrome toolbar.
-- If you are on an unsupported site, the widget remains hidden. Check settings for the supported URL list.
+- For a missing manifest error, select the folder with `manifest.json`, one level above the JS and icons.
+- For a missing widget, refresh the chat and check extension site access. Layout changes can affect the widget or context capture. The extension toolbar still opens the independent editor.
+- For unavailable on-device AI, check [Chrome’s environment and storage requirements](https://developer.chrome.com/docs/ai/get-started), use the local rules engine or configure an optional provider.
+- Include the release version, browser version and affected site when [reporting a bug](https://github.com/rithwikkr0/prompter-ai/issues). Remove private prompts, chat data and API keys from the report.

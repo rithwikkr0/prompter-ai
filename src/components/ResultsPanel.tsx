@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { motion } from 'framer-motion';
 import type { Variants } from 'framer-motion';
 import {
@@ -10,6 +11,7 @@ import { CircularScore, ScoreSkeleton } from './CircularScore';
 import { CATEGORY_META } from '../types';
 import type { EnhancementResult } from '../types';
 import { useEnhancement } from '../contexts';
+import { engineLabels } from '../ai/gemini';
 import { storage } from '../storage';
 import { nanoid } from '../utils/nanoid';
 
@@ -74,31 +76,67 @@ export function ResultSkeleton() {
 function EnhancedPromptCard({ result, originalPrompt }: { result: EnhancementResult; originalPrompt: string }) {
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [format, setFormat] = useState('md');
   const { setPrompt } = useEnhancement();
 
   const handleCopy = async () => {
-    await copyToClipboard(result.enhancedPrompt);
+    if (!await copyToClipboard(result.enhancedPrompt)) {
+      toast.error('Clipboard access failed. Select the prompt to copy it manually.');
+      return;
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleSave = async () => {
-    await storage.addHistoryEntry({
-      id: nanoid(),
-      originalPrompt,
-      enhancedPrompt: result.enhancedPrompt,
-      result,
-      timestamp: Date.now(),
-      tags: [result.intent.category],
-      isFavorite: false,
-    });
+    if ([originalPrompt, result.enhancedPrompt].some((prompt) => globalThis.PrompterLocalEngine.containsSensitiveData(prompt))) {
+      toast.error('Remove possible credentials before saving this prompt.');
+      return;
+    }
+    try {
+      const history = await storage.getHistory();
+      if (!history.some((entry) => entry.originalPrompt === originalPrompt && entry.enhancedPrompt === result.enhancedPrompt)) {
+        await storage.addHistoryEntry({
+          id: nanoid(), originalPrompt, enhancedPrompt: result.enhancedPrompt, result, timestamp: Date.now(),
+          tags: [result.intent.category], isFavorite: false,
+        });
+      }
+    } catch {
+      toast.error('Could not save this prompt. Try again.');
+      return;
+    }
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
 
   const handleExport = () => {
-    const content = `# Enhanced Prompt\n\n## Original\n${originalPrompt}\n\n## Enhanced\n${result.enhancedPrompt}\n\n## Explanation\n${result.explanation}`;
-    downloadFile(content, `prompter-${Date.now()}.md`, 'text/markdown');
+    const name = 'prompter-' + Date.now();
+    if (format === 'json') {
+      downloadFile(JSON.stringify({ originalPrompt, result }, null, 2), name + '.json', 'application/json');
+    } else if (format === 'txt') {
+      downloadFile(result.enhancedPrompt, name + '.txt');
+    } else if (format === 'pdf') {
+      const printWindow = window.open('', '_blank');
+      if (!printWindow) {
+        toast.error('Allow pop-ups to open the print-to-PDF view.');
+        return;
+      }
+      printWindow.opener = null;
+      const doc = printWindow.document;
+      doc.title = 'Prompter AI · Enhanced Prompt';
+      const heading = doc.createElement('h1');
+      heading.textContent = 'Enhanced Prompt';
+      const content = doc.createElement('pre');
+      content.textContent = result.enhancedPrompt;
+      content.style.whiteSpace = 'pre-wrap';
+      content.style.overflowWrap = 'anywhere';
+      doc.body.append(heading, content);
+      printWindow.focus();
+      printWindow.print();
+    } else {
+      const content = `# Enhanced Prompt\n\n## Original\n${originalPrompt}\n\n## Enhanced\n${result.enhancedPrompt}\n\n## Explanation\n${result.explanation}`;
+      downloadFile(content, name + '.md', 'text/markdown');
+    }
   };
 
   return (
@@ -115,6 +153,7 @@ function EnhancedPromptCard({ result, originalPrompt }: { result: EnhancementRes
       </div>
 
       <textarea
+        aria-label="Enhanced prompt"
         className="input-field min-h-40 font-mono text-xs leading-relaxed"
         value={result.enhancedPrompt}
         readOnly
@@ -139,7 +178,14 @@ function EnhancedPromptCard({ result, originalPrompt }: { result: EnhancementRes
         <button className="btn-secondary" onClick={handleSave}>
           {saved ? <><Check size={15} /> Saved!</> : <><Save size={15} /> Save</>}
         </button>
-        <button className="btn-ghost ml-auto" onClick={handleExport}>
+        <select className="btn-secondary" aria-label="Export format" value={format}
+          onChange={(event) => setFormat(event.target.value)}>
+          <option value="md">Markdown</option>
+          <option value="txt">Text</option>
+          <option value="json">JSON</option>
+          <option value="pdf">Print / PDF</option>
+        </select>
+        <button className="btn-ghost" onClick={handleExport}>
           <Download size={15} /> Export
         </button>
       </div>
@@ -148,6 +194,45 @@ function EnhancedPromptCard({ result, originalPrompt }: { result: EnhancementRes
 }
 
 /* ─── Results Panel ──────────────────────────────────────────────────────────── */
+function Interview({ result, original }: { result: EnhancementResult; original: string }) {
+  const { enhance } = useEnhancement();
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [hidden, setHidden] = useState(false);
+  const questions = result.interviewQuestions || [];
+  const details = questions.flatMap(({ id, question }) => answers[id]?.trim() ? [question + ' ' + answers[id].trim()] : []);
+  const draft = details.length ? original + '\n\n' + details.join('\n') : original;
+  if (hidden || !questions.length) return null;
+  return (
+    <motion.section variants={item} className="glass-card-static p-5 space-y-4" aria-labelledby="prompt-interview-title">
+      <h3 id="prompt-interview-title" className="font-semibold">Prompt interview</h3>
+      {questions.map(({ id, question, options, aiRecommended }) => (
+        <fieldset key={id} className="space-y-2">
+          <legend className="text-sm font-semibold mb-2">{question}</legend>
+          <div className="flex flex-wrap gap-2">
+            {options.map((option) => (
+              <button key={option} className="btn-secondary text-xs" aria-pressed={answers[id] === option}
+                onClick={() => setAnswers((previous) => ({ ...previous, [id]: option }))}>
+                {option}{aiRecommended === option ? ' (suggested)' : ''}
+              </button>
+            ))}
+          </div>
+          <label className="block text-xs">
+            Your answer
+            <input className="input-field mt-1" value={answers[id] || ''} maxLength={1000}
+              onChange={(event) => setAnswers((previous) => ({ ...previous, [id]: event.target.value }))} />
+          </label>
+        </fieldset>
+      ))}
+      {details.length > 0 && <p className="whitespace-pre-wrap break-words text-xs">{draft}</p>}
+      <div className="flex gap-2 flex-wrap">
+        <button className="btn-primary" onClick={() => void enhance({ prompt: draft, skipInterview: true })}>Enhance with answers</button>
+        <button className="btn-secondary" onClick={() => void enhance({ skipInterview: true })}>Skip interview</button>
+        <button className="btn-ghost" onClick={() => setHidden(true)}>Cancel interview</button>
+      </div>
+    </motion.section>
+  );
+}
+
 export function ResultsPanel() {
   const { state } = useEnhancement();
 
@@ -167,7 +252,12 @@ export function ResultsPanel() {
     >
       {/* Score + Intent */}
       <motion.div variants={item} className="glass-card-static p-5">
-        <div className="flex items-start gap-6">
+        {result.engine && (
+          <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }} role="status">
+            {engineLabels[result.engine]}{result.engineNotice ? ' · ' + result.engineNotice : ''}
+          </p>
+        )}
+        <div className="flex flex-wrap items-start gap-4">
           <div className="flex flex-col items-center">
             <CircularScore score={result.qualityScore} size={110} />
           </div>
@@ -205,6 +295,24 @@ export function ResultsPanel() {
           </div>
         </div>
       </motion.div>
+
+      {result.scoreBreakdown && (
+        <motion.section variants={item} className="glass-card-static p-5">
+          <h3 className="font-semibold text-sm mb-3">Prompt quality breakdown</h3>
+          <dl className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+            {Object.entries(result.scoreBreakdown).map(([axis, score]) => (
+              <div key={axis}>
+                <dt className="capitalize" style={{ color: 'var(--text-muted)' }}>
+                  {axis === 'outputFormat' ? 'Output format' : axis}
+                </dt>
+                <dd className="font-semibold">{score}/100</dd>
+              </div>
+            ))}
+          </dl>
+        </motion.section>
+      )}
+
+      <Interview key={currentPrompt} result={result} original={currentPrompt} />
 
       {/* Recognized Tech Entities */}
       {result.entitiesDetected && result.entitiesDetected.length > 0 && (

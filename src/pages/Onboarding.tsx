@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Key, Palette, Rocket, Check, Loader2, Eye, EyeOff, ChevronRight, Sparkles } from 'lucide-react';
+import { Cpu, Palette, Rocket, Check, ChevronRight, Sparkles } from 'lucide-react';
 import { useSettings } from '../contexts';
-import { testApiKey } from '../ai/gemini';
 
 const STEPS = [
   { id: 'welcome', icon: Sparkles, label: 'Welcome' },
-  { id: 'apikey', icon: Key, label: 'API Key' },
+  { id: 'local', icon: Cpu, label: 'AI engine' },
   { id: 'theme', icon: Palette, label: 'Theme' },
   { id: 'done', icon: Rocket, label: 'Ready!' },
 ];
@@ -16,38 +15,8 @@ export function OnboardingPage() {
   const navigate = useNavigate();
   const { settings, updateSettings } = useSettings();
   const [step, setStep] = useState(0);
-  const [apiKeyInput, setApiKeyInput] = useState('');
-  const [showKey, setShowKey] = useState(false);
-  const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
-  const [testMsg, setTestMsg] = useState('');
-
-  const handleTestAndNext = async () => {
-    if (!apiKeyInput) return;
-    setTestStatus('testing');
-    const result = await testApiKey(apiKeyInput, 'gemini-2.5-flash');
-    if (result.valid) {
-      await updateSettings({
-        apiKey: apiKeyInput,
-        provider: 'gemini',
-        providerKeys: {
-          gemini: apiKeyInput,
-          openai: '',
-          anthropic: '',
-          groq: '',
-          openrouter: '',
-        },
-      });
-      setTestStatus('success');
-      setTestMsg(`Connected to ${result.model} ✓`);
-      setTimeout(() => setStep(2), 1200);
-    } else {
-      setTestStatus('error');
-      setTestMsg(result.error ?? 'Invalid key');
-    }
-  };
-
   const handleFinish = async () => {
-    await updateSettings({ onboardingDone: true } as Parameters<typeof updateSettings>[0]);
+    await updateSettings({ onboardingDone: true });
     navigate('/');
   };
 
@@ -130,88 +99,20 @@ export function OnboardingPage() {
             </motion.div>
           )}
 
-          {/* Step 1: API Key */}
           {step === 1 && (
-            <motion.div
-              key="apikey"
-              variants={slideVariants}
-              initial="enter"
-              animate="center"
-              exit="exit"
-              transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-            >
+            <motion.div key="local" variants={slideVariants} initial="enter" animate="center" exit="exit">
               <div className="mb-6">
                 <div className="w-12 h-12 rounded-2xl mb-4 flex items-center justify-center"
                   style={{ background: 'linear-gradient(135deg, rgba(66,133,244,0.2), rgba(147,51,234,0.2))' }}>
-                  <Key size={22} className="text-primary-500" />
+                  <Cpu size={22} className="text-primary-500" />
                 </div>
-                <h2 className="text-xl font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                  Add Gemini API Key
-                </h2>
-                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Get a free key from{' '}
-                  <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer"
-                    className="text-primary-500 hover:underline font-medium">
-                    Google AI Studio
-                  </a>
-                  . Stored locally — never sent to any server.
+                <h2 className="text-xl font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Free local enhancement</h2>
+                <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                  Prompter AI uses Chrome's on-device model when available and local rules otherwise. Set up the Chrome model or connect an optional cloud provider in Settings.
                 </p>
               </div>
-
-              <div className="relative mb-3">
-                <input
-                  id="onboarding-api-key"
-                  className="input-field pr-12 font-mono text-sm"
-                  type={showKey ? 'text' : 'password'}
-                  placeholder="AIza..."
-                  value={apiKeyInput}
-                  onChange={(e) => {
-                    setApiKeyInput(e.target.value);
-                    setTestStatus('idle');
-                  }}
-                  onKeyDown={(e) => e.key === 'Enter' && handleTestAndNext()}
-                  autoFocus
-                />
-                <button
-                  className="btn-icon absolute right-2 top-1/2 -translate-y-1/2"
-                  onClick={() => setShowKey(!showKey)}
-                >
-                  {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
-                </button>
-              </div>
-
-              {testStatus !== 'idle' && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  className={`flex items-center gap-2 p-2.5 rounded-xl mb-3 text-xs font-medium`}
-                  style={{
-                    background: testStatus === 'success' ? 'rgba(52,168,83,0.12)' :
-                      testStatus === 'error' ? 'rgba(234,67,53,0.12)' : 'var(--bg-muted)',
-                    color: testStatus === 'success' ? '#34A853' :
-                      testStatus === 'error' ? '#EA4335' : 'var(--text-muted)',
-                  }}
-                >
-                  {testStatus === 'testing' && <Loader2 size={13} className="animate-spin" />}
-                  {testStatus === 'success' && <Check size={13} />}
-                  {testStatus === 'testing' ? 'Testing connection...' : testMsg}
-                </motion.div>
-              )}
-
-              <button
-                className="btn-primary w-full"
-                onClick={handleTestAndNext}
-                disabled={!apiKeyInput || testStatus === 'testing'}
-              >
-                {testStatus === 'testing' ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
-                Test & Continue
-              </button>
-
-              <button
-                className="btn-ghost w-full mt-2 text-xs"
-                onClick={() => setStep(2)}
-              >
-                Skip for now
+              <button className="btn-primary w-full" onClick={() => setStep(2)}>
+                Continue without a key <ChevronRight size={16} />
               </button>
             </motion.div>
           )}
@@ -333,7 +234,7 @@ export function OnboardingPage() {
 
       {/* Version tag */}
       <p className="mt-6 text-xs z-10" style={{ color: 'var(--text-muted)' }}>
-        Prompter AI v2.1.0 · Google Builder Series 2026
+        Prompter AI · Rithwik K R
       </p>
     </div>
   );

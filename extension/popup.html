@@ -4,16 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Prompter AI</title>
-    <script>
-      (function() {
-        var isFullMode = window.location.search.includes('context=tab') || 
-                         window.location.search.includes('context=sidepanel') ||
-                         window.location.hash.includes('onboarding');
-        if (isFullMode) {
-          document.documentElement.classList.add('pf-full-mode');
-        }
-      })();
-    </script>
+    <script src="./popup-mode.js"></script>
     <style>
       /* Statically set 400x580 dimensions by default to prevent Chrome Popup collapse */
       html, body {

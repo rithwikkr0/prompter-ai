@@ -57,6 +57,8 @@ export const EnhancementResultSchema = z.object({
   aiProfileUsed: z.string().optional(),
   assumptions: z.array(z.string()).optional(),
   entitiesDetected: z.array(z.string()).optional(),
+  engine: z.enum(['chrome', 'rules', 'cloud']).optional(),
+  engineNotice: z.string().optional(),
 });
 export type EnhancementResult = z.infer<typeof EnhancementResultSchema>;
 
@@ -124,15 +126,19 @@ export type Template = z.infer<typeof TemplateSchema>;
 export const UserSettingsSchema = z.object({
   apiKey: z.string().default(''),
   theme: z.enum(['light', 'dark', 'system']).default('system'),
-  preferredModel: z.string().default('gemini-2.5-flash'),
+  preferredModel: z.string().default('gemini-3.5-flash-lite'),
   autoEnhance: z.boolean().default(false),
   language: z.string().default('en'),
   keyboardShortcut: z.string().default('Ctrl+Shift+E'),
   provider: z.string().default('gemini'),
+  inferenceMode: z.enum(['auto', 'rules', 'cloud']).default('auto'),
+  enhancementStyle: z.enum(['concise', 'balanced', 'detailed']).default('balanced'),
+  useMemory: z.boolean().default(false),
+  onboardingDone: z.boolean().default(false),
   targetProfile: z.string().default('gemini'),
   developerMode: z.boolean().default(false),
   safetyChecksEnabled: z.boolean().default(true),
-  contextMode: z.string().default('full_conversation'),
+  contextMode: z.string().default('prompt_only'),
   providerKeys: z.record(z.string(), z.string()).default({
     gemini: '',
     openrouter: '',
@@ -141,11 +147,11 @@ export const UserSettingsSchema = z.object({
     anthropic: '',
   }),
   providerModels: z.record(z.string(), z.string()).default({
-    gemini: 'gemini-2.5-flash',
-    openrouter: 'google/gemini-2.5-flash',
+    gemini: 'gemini-3.5-flash-lite',
+    openrouter: 'google/gemini-3.5-flash-lite',
     groq: 'llama-3.3-70b-versatile',
     openai: 'gpt-4o-mini',
-    anthropic: 'claude-3-5-haiku-20241022',
+    anthropic: 'claude-haiku-4-5-20251001',
   }),
 });
 export type UserSettings = z.infer<typeof UserSettingsSchema>;

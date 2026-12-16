@@ -1,0 +1,281 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+
+const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+const archive = resolve(process.env.PROMPTER_ARCHIVE ?? `release/Prompter-AI-v${version}.zip`);
+const fixture = 'https://chatgpt.com';
+const editor = '#prompt-textarea';
+const widget = '#pf-main-widget-btn';
+const original = 'Build a React dashboard';
+const alternate = 'Write a professional email';
+
+function html(rich, inputMarkup) {
+  const input = inputMarkup ?? (rich
+    ? '<div id="prompt-textarea" role="textbox" contenteditable="true"></div>'
+    : '<textarea id="prompt-textarea"></textarea>');
+  return `<!doctype html><html><head><title>Prompter fixture</title></head><body>
+    <main><article data-message-author-role="user">
+      <p class="whitespace-pre-wrap">Fixture-specific visible discussion about accessibility.</p>
+    </article>${input}</main>
+    <script>
+      document.addEventListener('input', (event) => {
+        if (event.target.id === 'prompt-textarea') {
+          document.body.dataset.lastEditorInput = event.target.value ?? event.target.innerText;
+        }
+      });
+    </script></body></html>`;
+}
+
+async function waitForValue(page, selector, value) {
+  return page.waitForFunction(({ selector, value }) => {
+    const element = document.querySelector(selector);
+    const actual = element?.value ?? element?.innerText;
+    return value === undefined ? Boolean(actual?.trim()) : actual === value;
+  }, { selector, value });
+}
+
+async function enhance(page) {
+  const start = performance.now();
+  await page.locator(widget).click();
+  const result = page.locator('#pf-enhanced-ta');
+  await result.waitFor({ state: 'visible' });
+  await waitForValue(page, '#pf-enhanced-ta');
+  return { elapsed: Math.round(performance.now() - start), text: await result.inputValue() };
+}
+
+async function verifyMockCloud(app, worker) {
+  await worker.evaluate(async () => {
+    const { prompter_settings: originalSettings } = await chrome.storage.local.get('prompter_settings');
+    await chrome.storage.local.set({
+      prompter_settings: {
+        ...originalSettings, inferenceMode: 'cloud', provider: 'openai',
+        providerKeys: { openai: 'fixture-key-for-local-test-only' },
+      },
+    });
+    const originalFetch = globalThis.fetch;
+    const requests = [];
+    let delayedRequestStarted;
+    const delayedRequest = new Promise((resolve) => { delayedRequestStarted = resolve; });
+    globalThis.qaCloud = { originalFetch, originalSettings, requests, delayedRequest };
+    globalThis.fetch = (url, options) => {
+      const body = JSON.parse(options.body);
+      const input = JSON.parse(body.messages[1].content);
+      requests.push({ url, method: options.method, credentials: options.credentials, redirect: options.redirect, input });
+      if (input.userPrompt === 'Wait for cancellation') {
+        delayedRequestStarted();
+        return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }));
+      }
+      if (input.userPrompt === 'Simulate a rate limit') return Promise.resolve(new Response(null, { status: 429 }));
+      const content = JSON.stringify({ enhancedPrompt: 'Cloud fixture result', explanation: 'Fixture output' });
+      return Promise.resolve(Response.json({ choices: [{ message: { content } }] }));
+    };
+  });
+  const request = (requestId, prompt, conversationContext) => app.evaluate((input) =>
+    chrome.runtime.sendMessage({ type: 'GET_ENHANCEMENT', ...input }), { requestId, prompt, conversationContext });
+
+  try {
+    const success = await request('cloud-success', 'Build a React dashboard', 'Context fixture');
+    assert.equal(success.result?.engine, 'cloud');
+    assert.equal(success.result.enhancedPrompt, 'Cloud fixture result');
+    const [call] = await worker.evaluate(() => globalThis.qaCloud.requests);
+    assert.deepEqual({
+      url: call.url, method: call.method, credentials: call.credentials, redirect: call.redirect,
+      prompt: call.input.userPrompt, context: call.input.conversationContext,
+    }, {
+      url: 'https://api.openai.com/v1/chat/completions', method: 'POST', credentials: 'omit', redirect: 'error',
+      prompt: 'Build a React dashboard', context: 'Context fixture',
+    });
+    for (const [id, prompt, context] of [
+      ['secret-in-prompt', 'Review this password = fixture-value', undefined],
+      ['secret-in-context', 'Review the selected text', 'password = fixture-value'],
+    ]) {
+      const response = await request(id, prompt, context);
+      assert.notEqual(response.result?.engine, 'cloud');
+      assert.match(response.result?.engineNotice || '', /stayed on this device/i);
+    }
+    assert.equal(await worker.evaluate(() => globalThis.qaCloud.requests.length), 1);
+    const limited = await request('cloud-rate-limit', 'Simulate a rate limit');
+    assert.notEqual(limited.result?.engine, 'cloud');
+    assert.match(limited.result?.engineNotice || '', /429/);
+    await app.evaluate(() => {
+      globalThis.qaPendingRequest = chrome.runtime.sendMessage({
+        type: 'GET_ENHANCEMENT', requestId: 'cloud-cancel', prompt: 'Wait for cancellation',
+      });
+    });
+    await worker.evaluate(() => globalThis.qaCloud.delayedRequest);
+    const replacement = await request('cloud-replacement', 'Build a React dashboard');
+    assert.equal(replacement.result?.engine, 'cloud');
+    const cancelled = await app.evaluate(() => globalThis.qaPendingRequest);
+    assert.equal(cancelled.success, false);
+    assert.match(cancelled.error, /cancel|abort/i);
+  } finally {
+    await worker.evaluate(async () => {
+      const { originalFetch, originalSettings } = globalThis.qaCloud;
+      globalThis.fetch = originalFetch;
+      await chrome.storage.local.set({ prompter_settings: originalSettings });
+      delete globalThis.qaCloud;
+    });
+  }
+}
+
+test('packaged extension runs no-key flows in Chromium with local chat fixtures', { timeout: 120_000 }, async (t) => {
+  assert.ok(existsSync(archive), `Run npm run package first. Missing ${archive}`);
+  const work = mkdtempSync(join(tmpdir(), 'prompter-archive-test-'));
+  const extension = join(work, 'extension');
+  let context;
+  try {
+    const shell = 'pwsh';
+    const literal = (path) => `'${path.replaceAll("'", "''")}'`;
+    execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command',
+      `$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath ${literal(archive)} -DestinationPath ${literal(extension)}`]);
+    assert.ok(existsSync(join(extension, 'manifest.json')), 'manifest is at archive root');
+    const manifest = JSON.parse(readFileSync(join(extension, 'manifest.json'), 'utf8').replace(/^\uFEFF/, ''));
+    assert.equal(manifest.version, version);
+    const forbidden = readdirSync(extension, { recursive: true }).filter((name) =>
+      /(^|[\\/])(?:node_modules|tests?|\.env[^\\/]*)($|[\\/])|\.(map|tsx?)$/i.test(name));
+    assert.deepEqual(forbidden, [], 'archive contains runtime files only');
+    for (const path of [
+      manifest.background.service_worker,
+      manifest.side_panel.default_path.split(/[?#]/)[0],
+      ...Object.values(manifest.icons),
+      ...manifest.content_scripts.flatMap((entry) => entry.js),
+    ]) assert.ok(existsSync(join(extension, path)), `Missing runtime file ${path}`);
+    t.diagnostic(`Archive bytes: ${statSync(archive).size}`);
+
+    context = await chromium.launchPersistentContext(join(work, 'profile'), {
+      channel: 'chromium', headless: true,
+      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    });
+    context.setDefaultTimeout(8000);
+    const errors = [];
+    const watch = (page) => {
+      page.on('pageerror', (error) => errors.push(String(error)));
+      page.on('console', (event) => {
+        if (event.type() === 'error' && event.location().url.startsWith('chrome-extension:')) errors.push(event.text());
+      });
+    };
+    context.pages().forEach(watch);
+    context.on('page', watch);
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    const id = new URL(worker.url()).hostname;
+    const capability = await worker.evaluate(async () =>
+      typeof globalThis.LanguageModel === 'undefined' ? 'api-unavailable' : await globalThis.LanguageModel.availability());
+    t.diagnostic(`Browser: ${context.browser()?.version() ?? await worker.evaluate(() => navigator.userAgent)}; Prompt API: ${capability}`);
+
+    const app = context.pages().find((page) => page.url().startsWith(`chrome-extension://${id}/popup.html`)) ?? await context.newPage();
+    const started = performance.now();
+    await app.goto(`chrome-extension://${id}/${manifest.side_panel.default_path.split(/[?#]/)[0]}?context=sidepanel#/onboarding`);
+    await app.getByRole('button', { name: /get started/i }).click();
+    t.diagnostic(`Side panel entry from navigation to first interactive click: ${Math.round(performance.now() - started)} ms`);
+    await app.getByRole('button', { name: /continue without a key|skip for now/i }).click();
+    await app.getByRole('button', { name: /^continue$/i }).click();
+    await app.getByRole('button', { name: /open dashboard/i }).click();
+    await app.locator('textarea').first().waitFor();
+    const saved = await worker.evaluate(async () => (await chrome.storage.local.get('prompter_settings')).prompter_settings);
+    assert.ok(!saved?.apiKey);
+    assert.ok(Object.values(saved?.providerKeys ?? {}).every((key) => !key));
+    await app.getByRole('textbox', { name: 'Your prompt' }).fill(original);
+    await app.getByRole('button', { name: 'Enhance', exact: true }).click();
+    await app.getByText(/Local rules|Chrome on-device AI/).first().waitFor();
+    for (const route of ['/memory', '/benchmark', '/history', '/favorites', '/templates', '/analytics', '/shortcuts', '/settings', '/help', '/about']) {
+      await app.goto(`chrome-extension://${id}/popup.html?context=sidepanel#${route}`);
+      await app.locator('main h1, main h2').first().waitFor();
+      assert.equal(new URL(app.url()).hash, '#' + route);
+    }
+
+    await context.route(`${fixture}/**`, (route) => route.fulfill({
+      contentType: 'text/html',
+      body: html(new URL(route.request().url()).pathname.endsWith('/rich')),
+    }));
+    const first = await context.newPage();
+    const pageMetrics = await context.newCDPSession(first);
+    await pageMetrics.send('Performance.enable');
+    const fixtureStart = performance.now();
+    await first.goto(`${fixture}/c/fixture`);
+    await first.locator(widget).waitFor();
+    t.diagnostic(`Fixture navigation to widget visibility: ${Math.round(performance.now() - fixtureStart)} ms`);
+    assert.equal(await first.locator('#pf-widget').count(), 1);
+    await first.locator(editor).fill(original);
+    const result = await enhance(first);
+    t.diagnostic(`First widget click to result with no configured key: ${result.elapsed} ms`);
+    assert.match(result.text, /react dashboard/i);
+    assert.notEqual(result.text, original);
+    await first.locator('#pf-replace-btn').click();
+    await waitForValue(first, editor, result.text);
+    assert.equal(await first.locator('body').getAttribute('data-last-editor-input'), result.text);
+    await first.getByRole('button', { name: /undo/i }).click();
+    await waitForValue(first, editor, original);
+
+    const rich = await context.newPage();
+    await rich.goto(`${fixture}/c/rich`);
+    await rich.locator(editor).fill(alternate);
+    const richResult = await enhance(rich);
+    assert.match(richResult.text, /professional email/i);
+    assert.doesNotMatch(richResult.text, /react dashboard/i);
+    await rich.locator('#pf-replace-btn').click();
+    await waitForValue(rich, editor, richResult.text);
+    assert.equal(await rich.locator('body').getAttribute('data-last-editor-input'), richResult.text);
+    await rich.getByRole('button', { name: /undo/i }).click();
+    await waitForValue(rich, editor, alternate);
+    await rich.locator(editor).fill('Keep the edits in this draft');
+    await rich.locator('#pf-replace-btn').click();
+    await waitForValue(rich, editor, 'Keep the edits in this draft');
+
+    await first.bringToFront();
+    await first.evaluate(() => {
+      history.pushState({}, '', '/c/second');
+      const fresh = document.createElement('textarea');
+      fresh.id = 'prompt-textarea';
+      document.getElementById(fresh.id).replaceWith(fresh);
+    });
+    await first.locator(editor).fill(alternate);
+    await first.locator(widget).waitFor();
+    assert.equal(await first.locator('#pf-widget').count(), 1);
+    await context.setOffline(true);
+    const afterNavigation = await enhance(first);
+    await context.setOffline(false);
+    assert.match(afterNavigation.text, /professional email/i);
+    assert.doesNotMatch(afterNavigation.text, /react dashboard/i);
+
+    await first.locator('#pf-close-btn').click();
+    await first.locator(editor).fill('Improve this');
+    await first.locator(widget).click();
+    await first.locator('#pf-interview-skip').waitFor();
+    await first.locator('#pf-interview-skip').click();
+    await first.locator('#pf-enhanced-ta').waitFor();
+    await waitForValue(first, '#pf-enhanced-ta');
+
+    const fixtures = [
+      ['https://gemini.google.com', '<rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea>'],
+      ['https://claude.ai', '<div class="ProseMirror" contenteditable="true"></div>'],
+      ['https://www.perplexity.ai', '<div contenteditable="true" role="textbox" aria-label="Ask anything…"></div>'],
+      ['https://copilot.microsoft.com', '<textarea data-testid="chat-input"></textarea>'],
+      ['https://copilot.com', '<textarea data-testid="chat-input"></textarea>'],
+      ['https://grok.com', '<textarea></textarea>'],
+    ];
+    for (const [origin, input] of fixtures) {
+      await context.route(`${origin}/**`, (route) => route.fulfill({ contentType: 'text/html', body: html(false, input) }));
+      const platform = await context.newPage();
+      await platform.goto(`${origin}/fixture`);
+      const draft = 'Give me a prompt for Antigravity';
+      await platform.locator('textarea, [contenteditable=true]').first().fill(draft);
+      await platform.locator(widget).waitFor();
+      assert.equal(await platform.locator('#pf-widget').count(), 1, origin);
+      assert.match((await enhance(platform)).text, /antigravity/i, origin);
+      await platform.close();
+    }
+    const metrics = Object.fromEntries((await pageMetrics.send('Performance.getMetrics')).metrics
+      .map(({ name, value }) => [name, value]));
+    t.diagnostic(`Chat fixture renderer: ${(metrics.JSHeapUsedSize / 1024 / 1024).toFixed(1)} MiB used JS heap, ${Math.round(metrics.TaskDuration * 1000)} ms accumulated main-thread task time`);
+    await verifyMockCloud(app, worker);
+    assert.deepEqual(errors, [], 'no uncaught page or extension console errors');
+  } finally {
+    await context?.close();
+    rmSync(work, { recursive: true, force: true });
+  }
+});

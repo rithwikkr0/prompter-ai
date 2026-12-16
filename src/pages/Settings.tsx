@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Palette, Cpu, Zap, Keyboard, Download, Upload,
   Eye, EyeOff, Check, AlertCircle, Loader2, ToggleLeft,
 } from 'lucide-react';
 import { useSettings } from '../contexts';
-import { testApiKey, PROVIDERS, PROVIDER_MODELS } from '../ai/gemini';
+import { extensionRequest, extensionRuntime, testApiKey, PROVIDERS, PROVIDER_MODELS } from '../ai/gemini';
 import { storage } from '../storage';
 import { downloadFile } from '../utils/nanoid';
 
@@ -40,29 +40,74 @@ export function SettingsPage() {
   const [showKey, setShowKey] = useState(false);
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
   const [testMessage, setTestMessage] = useState('');
+  const [availability, setAvailability] = useState('checking');
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+  const [downloadMessage, setDownloadMessage] = useState('');
+  const [health, setHealth] = useState('');
+  const download = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    globalThis.PrompterLocalEngine.availability(settings.language).then((status) => {
+      if (current) setAvailability(status);
+    });
+    return () => {
+      current = false;
+      download.current?.abort();
+    };
+  }, [settings.language]);
+
+  const prepareModel = async () => {
+    if (download.current) return;
+    const controller = new AbortController();
+    download.current = controller;
+    setDownloadMessage('');
+    setDownloadProgress(0);
+    try {
+      await globalThis.PrompterLocalEngine.prepare({
+        signal: controller.signal,
+        language: settings.language,
+        onProgress: (value) => setDownloadProgress(Math.round(value * 100)),
+      });
+      setAvailability('available');
+      setDownloadMessage('Chrome on-device AI is ready.');
+    } catch {
+      setDownloadMessage(controller.signal.aborted ? 'Model setup canceled.' : 'Chrome could not finish setup. Local rules are available.');
+    } finally {
+      download.current = null;
+      setDownloadProgress(null);
+    }
+  };
+
+  const checkHealth = async () => {
+    if (!extensionRuntime()) {
+      setHealth('Open the installed extension to check its service worker, side panel, and widget.');
+      return;
+    }
+    setHealth('Checking extension health…');
+    try {
+      const response = await extensionRequest<{ success: boolean; sidePanelAvailable: boolean; widgetResponding: boolean }>(
+        { type: 'GET_HEALTH' }, AbortSignal.timeout(5000),
+      );
+      if (!response.success) throw new Error('Health check unavailable.');
+      setHealth([
+        'Service worker responded.',
+        response.sidePanelAvailable ? 'Side panel API is available.' : 'This browser uses the extension page fallback.',
+        response.widgetResponding ? 'Widget responded on the active tab.' : 'No widget response from the active tab. Open or refresh a supported chat and retry.',
+      ].join(' '));
+    } catch {
+      setHealth('The health check did not receive a response. Reload the extension and retry.');
+    }
+  };
 
   // Multi-provider state
   const [activeProvider, setActiveProvider] = useState(settings.provider || 'gemini');
   const [apiKeyInputs, setApiKeyInputs] = useState<Record<string, string>>(() => {
     const keys = { ...(settings.providerKeys || {}) };
-    if (!keys.gemini && settings.apiKey) {
-      keys.gemini = settings.apiKey;
-    }
     return { gemini: '', openai: '', anthropic: '', groq: '', openrouter: '', ...keys };
   });
   const [selectedModels, setSelectedModels] = useState<Record<string, string>>(() => {
-    const models = { ...(settings.providerModels || {}) };
-    if (!models.gemini && settings.preferredModel) {
-      models.gemini = settings.preferredModel;
-    }
-    return {
-      gemini: 'gemini-2.5-flash',
-      openai: 'gpt-4o-mini',
-      anthropic: 'claude-3-5-haiku-20241022',
-      groq: 'llama-3.3-70b-versatile',
-      openrouter: 'google/gemini-2.5-flash',
-      ...models
-    };
+    return { ...settings.providerModels };
   });
 
   const handleSaveProviderConfig = async () => {
@@ -140,10 +185,54 @@ export function SettingsPage() {
         </p>
       </motion.div>
 
-      {/* AI Providers Section */}
-      <Section title="AI Providers & Models" icon={Cpu}>
+      <Section title="Enhancement engine" icon={Cpu}>
+        <div className="space-y-3">
+          <label className="block text-xs font-medium" htmlFor="inference-mode">Engine</label>
+          <select id="inference-mode" className="input-field" value={settings.inferenceMode}
+            onChange={(event) => void updateSettings({ inferenceMode: event.target.value as typeof settings.inferenceMode })}>
+            <option value="auto">Automatic (local)</option>
+            <option value="rules">Local rules</option>
+            <option value="cloud">Optional cloud provider</option>
+          </select>
+          <p className="text-xs" role="status" style={{ color: 'var(--text-secondary)' }}>
+            {availability === 'available' ? 'Chrome on-device AI is ready.' :
+              availability === 'downloadable' || availability === 'downloading' ? 'Chrome needs to download its shared model before it can enhance prompts on this device.' :
+              availability === 'checking' ? 'Checking Chrome on-device AI…' : 'Chrome on-device AI is unavailable. Automatic mode uses local rules.'}
+          </p>
+          {(availability === 'downloadable' || availability === 'downloading') && (
+            downloadProgress === null
+              ? <button className="btn-secondary" onClick={() => void prepareModel()}>Set up Chrome on-device AI</button>
+              : <div className="flex items-center gap-3 flex-wrap">
+                  <progress aria-label="Chrome model download" value={downloadProgress} max={100} />
+                  <button className="btn-ghost" onClick={() => download.current?.abort()}>Cancel setup</button>
+                </div>
+          )}
+          {downloadMessage && <p className="text-xs" role="status">{downloadMessage}</p>}
+          <label className="block text-xs font-medium" htmlFor="enhancement-style">Enhancement style</label>
+          <select id="enhancement-style" className="input-field" value={settings.enhancementStyle}
+            onChange={(event) => void updateSettings({ enhancementStyle: event.target.value as typeof settings.enhancementStyle })}>
+            <option value="concise">Concise</option>
+            <option value="balanced">Balanced</option>
+            <option value="detailed">Detailed</option>
+          </select>
+          <label className="block text-xs font-medium" htmlFor="conversation-context">Widget context</label>
+          <select id="conversation-context" className="input-field" value={settings.contextMode}
+            onChange={(event) => void updateSettings({ contextMode: event.target.value })}>
+            <option value="prompt_only">Prompt only</option>
+            <option value="current_chat">Recent visible messages</option>
+            <option value="full_conversation">Available visible conversation</option>
+            <option value="manual">Manual context</option>
+          </select>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={settings.useMemory} onChange={(event) => void updateSettings({ useMemory: event.target.checked })} />
+            Use saved memory preferences during enhancement
+          </label>
+        </div>
+      </Section>
+
+      <Section title="Optional cloud providers" icon={Cpu}>
         <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>
-          Configure connection details for your preferred AI models. Prompter AI will route prompts through the active provider.
+          Cloud mode sends the prompt and chosen context to your selected provider. Your provider may charge for usage.
         </p>
 
         {/* Active Provider Dropdown */}
@@ -196,11 +285,12 @@ export function SettingsPage() {
 
               {/* API Key Input */}
               <div className="space-y-1">
-                <label className="text-xs font-semibold block" style={{ color: 'var(--text-secondary)' }}>
+                <label htmlFor="cloud-api-key" className="text-xs font-semibold block" style={{ color: 'var(--text-secondary)' }}>
                   API Key
                 </label>
                 <div className="relative">
                   <input
+                    id="cloud-api-key"
                     className="input-field pr-12 font-mono text-sm"
                     type={showKey ? 'text' : 'password'}
                     placeholder={currentProvMeta?.placeholder || 'Enter key...'}
@@ -212,6 +302,7 @@ export function SettingsPage() {
                     }}
                   />
                   <button
+                    aria-label={showKey ? 'Hide API key' : 'Show API key'}
                     className="btn-icon absolute right-2 top-1/2 -translate-y-1/2"
                     onClick={() => setShowKey(!showKey)}
                   >
@@ -222,24 +313,27 @@ export function SettingsPage() {
 
               {/* Model Dropdown */}
               <div className="space-y-1">
-                <label className="text-xs font-semibold block" style={{ color: 'var(--text-secondary)' }}>
+                <label htmlFor="cloud-model" className="text-xs font-semibold block" style={{ color: 'var(--text-secondary)' }}>
                   Model Selection
                 </label>
-                <select
+                <input
+                  id="cloud-model"
                   className="input-field"
+                  list="cloud-model-options"
                   value={currentModel}
                   onChange={(e) => {
                     const val = e.target.value;
                     setSelectedModels((prev) => ({ ...prev, [activeProvider]: val }));
                     setTestStatus('idle');
                   }}
-                >
+                />
+                <datalist id="cloud-model-options">
                   {modelsList.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label}
                     </option>
                   ))}
-                </select>
+                </datalist>
               </div>
 
               {/* Status Display */}
@@ -401,14 +495,13 @@ export function SettingsPage() {
                 <span className="text-sm" style={{ color: 'var(--text-primary)' }}>{label}</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="badge" style={{ background: 'rgba(52,168,83,0.12)', color: '#34A853', fontSize: '10px' }}>Active</span>
-                <button
+                <a
                   className="text-xs hover:underline"
                   style={{ color: 'var(--text-muted)' }}
-                  onClick={() => window.open(url, '_blank')}
+                  href={url} target="_blank" rel="noreferrer"
                 >
                   Open →
-                </button>
+                </a>
               </div>
             </div>
           ))}
@@ -424,10 +517,11 @@ export function SettingsPage() {
                 Enable Developer Mode
               </span>
               <span className="text-xs block mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                Display real-time extension diagnostics, API latency, and content script status.
+                Check the service worker, side panel, and widget on the active tab.
               </span>
             </div>
             <button
+              aria-label="Enable developer mode" aria-pressed={settings.developerMode}
               className={`w-11 h-6 rounded-full transition-colors p-0.5 ${
                 settings.developerMode ? 'bg-purple-600' : 'bg-slate-700'
               }`}
@@ -447,26 +541,8 @@ export function SettingsPage() {
               animate={{ opacity: 1, y: 0 }}
               className="p-4 rounded-xl border border-purple-500/20 bg-purple-500/5 space-y-2 text-xs font-mono"
             >
-              <div className="flex justify-between">
-                <span className="text-slate-400">Content Script Status:</span>
-                <span className="text-emerald-400 font-bold">Active / Injected</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Active Provider:</span>
-                <span className="text-purple-300 font-bold">{settings.provider || 'gemini'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Target Model:</span>
-                <span className="text-blue-300">{settings.preferredModel || 'default'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Target AI Profile:</span>
-                <span className="text-amber-300">{settings.targetProfile || 'gemini'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Manifest V3 Environment:</span>
-                <span className="text-slate-300">Service Worker Active</span>
-              </div>
+              <button className="btn-secondary" onClick={() => void checkHealth()}>Check extension health</button>
+              {health && <p role="status">{health}</p>}
             </motion.div>
           )}
         </div>

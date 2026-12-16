@@ -8,7 +8,7 @@ interface PromptInputProps {
 }
 
 export function PromptInput({ onTemplateOpen }: PromptInputProps) {
-  const { state, setPrompt, enhance, clearResult } = useEnhancement();
+  const { state, setPrompt, enhance, cancelEnhancement, clearResult } = useEnhancement();
   const [isDragging, setIsDragging] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -31,14 +31,6 @@ export function PromptInput({ onTemplateOpen }: PromptInputProps) {
       reader.readAsText(file);
     }
   }, [setPrompt]);
-
-  const handlePaste = useCallback((e: React.ClipboardEvent) => {
-    const text = e.clipboardData.getData('text/plain');
-    if (text) {
-      e.preventDefault();
-      setPrompt(state.currentPrompt + text);
-    }
-  }, [state.currentPrompt, setPrompt]);
 
   const charCount = state.currentPrompt.length;
   const wordCount = state.currentPrompt.trim() ? state.currentPrompt.trim().split(/\s+/).length : 0;
@@ -72,6 +64,7 @@ export function PromptInput({ onTemplateOpen }: PromptInputProps) {
         <textarea
           ref={textareaRef}
           id="prompt-input"
+          aria-label="Your prompt"
           className="input-field prompt-editor min-h-36"
           placeholder="Describe what you want the AI to do...
 
@@ -82,7 +75,6 @@ Examples:
 • Help me debug this error..."
           value={state.currentPrompt}
           onChange={(e) => setPrompt(e.target.value)}
-          onPaste={handlePaste}
           disabled={state.status === 'loading'}
         />
         <AnimatePresence>
@@ -124,7 +116,7 @@ Examples:
         <button
           id="enhance-btn"
           className="btn-primary flex-1 sm:flex-none"
-          onClick={enhance}
+          onClick={() => void enhance()}
           disabled={state.status === 'loading' || !state.currentPrompt.trim()}
         >
           {state.status === 'loading' ? (
@@ -133,6 +125,10 @@ Examples:
             <><Sparkles size={16} /> Enhance</>
           )}
         </button>
+
+        {state.status === 'loading' && (
+          <button className="btn-secondary" onClick={cancelEnhancement}>Cancel</button>
+        )}
 
         <button
           className="btn-secondary"

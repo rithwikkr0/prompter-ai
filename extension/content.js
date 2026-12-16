@@ -52,151 +52,155 @@
     },
     'www.perplexity.ai': {
       name: 'Perplexity', color: '#6366F1',
-      inputSelectors: ['textarea[placeholder]', 'textarea.overflow-auto'],
+      inputSelectors: ['div[contenteditable="true"][role="textbox"][aria-label="Ask anything…"]',
+        '[contenteditable="true"][role="textbox"]', 'textarea[placeholder]', 'textarea.overflow-auto'],
       convUser:      ['.break-anywhere'],
       convAssistant: ['.prose p'],
     },
     'copilot.microsoft.com': {
       name: 'Copilot', color: '#0078D4',
-      inputSelectors: ['textarea[data-testid="chat-input"]', '#searchbox'],
+      inputSelectors: ['textarea[data-testid="chat-input"]', '#searchbox',
+        'textarea[placeholder]', '[contenteditable="true"][role="textbox"]'],
       convUser:      ['.user-message-text'],
       convAssistant: ['.response-message-body p'],
     },
     'x.com': {
       name: 'Grok', color: '#1DA1F2',
-      inputSelectors: ['textarea[placeholder*="Grok"]', 'textarea[data-testid="tweetTextarea_0"]'],
+      inputSelectors: ['textarea[placeholder*="Grok"]', 'textarea[placeholder*="Ask"]', '[contenteditable="true"][role="textbox"]'],
       convUser:      [],
       convAssistant: [],
     },
     'grok.com': {
       name: 'Grok', color: '#1DA1F2',
-      inputSelectors: ['textarea', 'div[contenteditable="true"]'],
-      convUser:      [],
-      convAssistant: [],
+      inputSelectors: ['textarea', '[contenteditable="true"][role="textbox"]', 'div[contenteditable="true"]'],
+      convUser:      ['[data-message-author-role="user"]', '[data-role="user"]'],
+      convAssistant: ['[data-message-author-role="assistant"]', '[data-role="assistant"]'],
     },
   };
 
+  PLATFORMS['copilot.com'] = PLATFORMS['copilot.microsoft.com'];
+
   var hostname = window.location.hostname;
-  var platformKey = Object.keys(PLATFORMS).find(function (k) { return hostname.includes(k); });
+  var platformKey = Object.keys(PLATFORMS).find(function (k) { return hostname === k; });
   if (!platformKey) return;
   var PLAT = PLATFORMS[platformKey];
 
   // ─── Input Utilities ────────────────────────────────────────────────────────
+
+  function isSupportedPage() {
+    return platformKey !== 'x.com' || /^\/i\/grok(?:\/|$)/.test(location.pathname);
+  }
+
+  function visible(element) {
+    return !!element.getClientRects().length &&
+      !element.closest('[hidden], [aria-hidden="true"], [inert]') &&
+      getComputedStyle(element).visibility === 'visible';
+  }
+
   function findInput() {
-    for (var i = 0; i < PLAT.inputSelectors.length; i++) {
-      var el = document.querySelector(PLAT.inputSelectors[i]);
-      if (el) return el;
+    if (!isSupportedPage()) return null;
+    var active = document.activeElement;
+    for (var selector of PLAT.inputSelectors) {
+      if (active?.matches(selector) && visible(active) && !_panel?.contains(active) &&
+        !active.readOnly && !active.disabled && (active.tagName !== 'INPUT' || ['text', 'search'].includes(active.type))) return active;
+      for (var element of document.querySelectorAll(selector)) {
+        if (visible(element) && !_panel?.contains(element) &&
+          (element.tagName === 'TEXTAREA' || element.isContentEditable ||
+           element.tagName === 'INPUT' && ['text', 'search'].includes(element.type)) &&
+          !element.readOnly && !element.disabled) return element;
+      }
     }
     return null;
   }
 
+  function readDraft(el) {
+    if (!el) return '';
+    return el.isContentEditable ? el.innerText : el.value;
+  }
+
   function getPromptText() {
-    var el = findInput();
-    if (!el) {
-      var sel = window.getSelection();
-      return sel && sel.toString().trim() ? sel.toString().trim() : '';
-    }
-    var tag = el.tagName.toUpperCase();
-    if (tag === 'TEXTAREA' || tag === 'INPUT') return el.value.trim();
-    return (el.innerText || el.textContent || '').trim();
+    return readDraft(findInput()).trim() || window.getSelection()?.toString().trim() || '';
   }
 
-  function setPromptText(text) {
-    var el = findInput();
-    if (!el) return false;
-    var tag = el.tagName.toUpperCase();
-    try {
-      if (tag === 'TEXTAREA' || tag === 'INPUT') {
-        var setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value');
-        if (setter && setter.set) setter.set.call(el, text);
-        else el.value = text;
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-        el.focus();
-        return true;
-      }
-      if (el.getAttribute('contenteditable')) {
-        el.focus();
-        document.execCommand('selectAll', false, null);
-        document.execCommand('insertText', false, text);
-        if (!(el.innerText || '').trim()) {
-          el.innerText = text;
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-        }
-        return true;
-      }
-    } catch (e) { /* silent fail */ }
-    return false;
-  }
-
-  // ─── Conversation Context ───────────────────────────────────────────────────
-  function getAttachments() {
-    var attachments = [];
-    var selectors = [
-      '[data-testid*="attachment"]', '[class*="attachment"]',
-      '[class*="chip-container"] [class*="chip"]', '[class*="file-chip"]',
-      'img[src^="blob:"]', '[class*="file-preview"]', '[class*="file_chip"]',
-      '[data-testid="file-chip"]'
-    ];
-    try {
-      selectors.forEach(function (sel) {
-        document.querySelectorAll(sel).forEach(function (el) {
-          var text = (el.innerText || el.textContent || el.alt || '').trim();
-          if (text && text.length > 2 && text.length < 60 && !attachments.includes(text)) {
-            attachments.push(text);
-          }
+  function setPromptText(el, text) {
+    if (!el?.isConnected) return false;
+    el.focus();
+    if (!el.isContentEditable) {
+      var prototype = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      var setter = Object.getOwnPropertyDescriptor(prototype, 'value').set;
+      setter.call(el, text);
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertReplacementText', data: text }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    } else {
+      var selection = window.getSelection();
+      var range = document.createRange();
+      range.selectNodeContents(el);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      var managed = el.matches('.ProseMirror, .ql-editor, [data-lexical-editor]');
+      if (!managed || !document.execCommand('insertText', false, text)) {
+        var fragment = document.createDocumentFragment();
+        text.replace(/\r\n?/g, '\n').split('\n').forEach(function (line, index) {
+          if (index) fragment.append(document.createElement('br'));
+          fragment.append(document.createTextNode(line));
         });
-      });
-    } catch (_) {}
-    return attachments;
+        el.replaceChildren(fragment);
+        selection.selectAllChildren(el);
+        selection.collapseToEnd();
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertReplacementText', data: text }));
+      } else if (selection.rangeCount) {
+        selection.collapseToEnd();
+      }
+    }
+    var actual = readDraft(el).trim().replace(/\r/g, '');
+    var expected = text.trim().replace(/\r/g, '');
+    if (actual === expected) return true;
+    // Managed editors can represent a blank paragraph with both a block and
+    // a line break. Accept that serialization while tracking the exact draft.
+    return el.isContentEditable && actual.replace(/\n{2,}/g, '\n\n') === expected.replace(/\n{2,}/g, '\n\n');
   }
 
-  function getConversationContext() {
+
+  function getConversationContext(mode, prompt, selected) {
+    var maxTurns = mode === 'full_conversation' ? 20 : 6;
+    var turns = new Map();
+    for (var [role, selectors] of [['User', PLAT.convUser], ['Assistant', PLAT.convAssistant]]) {
+      for (var selector of selectors) {
+        var nodes = Array.from(document.querySelectorAll(selector)).filter(visible);
+        for (var node of nodes.slice(-maxTurns * 2)) {
+          var wrapper = node.closest('[data-message-author-role], [data-turn-role], .human-turn, .assistant-turn') || node;
+          turns.set(wrapper, role);
+        }
+        if (nodes.length) break;
+      }
+    }
     var parts = [];
-    var maxTurns = 8;
-
-    // 1. Context Title
-    var title = (document.title || '').replace(/-(?:Gemini|ChatGPT|Claude|Perplexity|Copilot|Grok)/i, '').trim();
-    if (title && title.length < 100) {
-      parts.push('=== CONVERSATION TITLE ===\n' + title);
-    }
-
-    // 2. Active Attachments
-    var files = getAttachments();
-    if (files.length > 0) {
-      parts.push('=== ATTACHED FILES ===\n- ' + files.join('\n- '));
-    }
-
-    // 3. Messages History
-    function trySelectors(selList) {
-      for (var i = 0; i < selList.length; i++) {
-        var els = document.querySelectorAll(selList[i]);
-        if (els.length > 0) return Array.from(els);
-      }
-      return [];
-    }
-
-    var userEls      = trySelectors(PLAT.convUser);
-    var assistantEls = trySelectors(PLAT.convAssistant);
-
-    var historyParts = [];
-    var len = Math.min(Math.max(userEls.length, assistantEls.length), maxTurns);
-    for (var k = 0; k < len; k++) {
-      if (userEls[k]) {
-        var ut = (userEls[k].innerText || '').trim().slice(0, 600);
-        if (ut) historyParts.push('User: ' + ut);
-      }
-      if (assistantEls[k]) {
-        var at = (assistantEls[k].innerText || '').trim().slice(0, 800);
-        if (at) historyParts.push('Assistant: ' + at);
+    var title = document.title.trim().slice(0, 120);
+    if (title) parts.push('Conversation title: ' + title);
+    var attachments = new Set();
+    var composer = findInput()?.closest('form, [data-testid*="composer"]');
+    if (composer) {
+      for (var chip of composer.querySelectorAll('[data-testid*="attachment"], [data-testid="file-chip"], img[src^="blob:"]')) {
+        var label = (chip.getAttribute('aria-label') || chip.getAttribute('alt') || chip.innerText || '').trim();
+        if (visible(chip) && label) attachments.add(label.slice(0, 120));
       }
     }
-
-    if (historyParts.length > 0) {
-      parts.push('=== CHAT HISTORY ===\n' + historyParts.join('\n\n'));
+    if (attachments.size) parts.push('Visible attachments: ' + Array.from(attachments).slice(0, 5).join(', '));
+    var ordered = Array.from(turns).sort(function (a, b) {
+      return a[0].compareDocumentPosition(b[0]) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+    });
+    var seen = new Set([prompt]);
+    var messages = [];
+    for (var [element, author] of ordered.slice(-maxTurns)) {
+      var content = element.innerText.trim().slice(0, 700);
+      if (content && !seen.has(content)) {
+        seen.add(content);
+        messages.push(author + ': ' + content);
+      }
     }
-
-    return parts.join('\n\n');
+    if (messages.length) parts.push('Available visible messages (may be incomplete):\n' + messages.join('\n\n'));
+    if (selected && !seen.has(selected)) parts.push('Selected text: ' + selected.slice(0, 3000));
+    return parts.join('\n\n').slice(0, 12000);
   }
 
   // ─── Notification (top-center, non-blocking) ────────────────────────────────
@@ -247,7 +251,7 @@
       'image-generation':'#F59E0B', 'video-generation':'#EC4899',
       writing:'#10B981', research:'#06B6D4', marketing:'#F97316',
       business:'#8B5CF6', email:'#14B8A6', seo:'#84CC16', general:'#6B7280' };
-    return m[cat] || '#4285F4';
+    return Object.hasOwn(m, cat) ? m[cat] : '#4285F4';
   }
 
   function scoreRingHTML(score) {
@@ -278,7 +282,7 @@
 
   // ─── Panel CSS ──────────────────────────────────────────────────────────────
   var PANEL_CSS = '' +
-    '#pf-panel{position:fixed;top:0;right:0;bottom:0;width:390px;z-index:2147483644;' +
+    '#pf-panel{position:fixed;top:0;right:0;bottom:0;width:min(390px, 100vw);z-index:2147483646;' +
     'display:flex;flex-direction:column;' +
     'background:rgba(6,11,26,0.97);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);' +
     'border-left:1px solid rgba(255,255,255,0.07);' +
@@ -360,21 +364,22 @@
   var _enhTA  = null;   // enhanced textarea
   var _diffView = null; // diff overlay div
 
+  function ownedElement(id) {
+    return _panel?.querySelector('#' + id) || _widget?.querySelector('#' + id);
+  }
+
+  var panelStyle;
   function _injectCSS() {
-    if (document.getElementById('pf-styles')) return;
+    if (panelStyle?.isConnected) return;
     var s = document.createElement('style');
     s.id = 'pf-styles';
     s.textContent = PANEL_CSS;
+    panelStyle = s;
     (document.head || document.documentElement).appendChild(s);
   }
 
   function _createPanel() {
-    var existing = document.getElementById('pf-panel');
-    if (existing) {
-      _panel = existing;
-      _enhTA = document.getElementById('pf-enhanced-ta');
-      return;
-    }
+    if (_panel?.isConnected) return;
     _panel = null;
     _enhTA = null;
     _diffView = null;
@@ -385,6 +390,13 @@
     _panel.id = 'pf-panel';
     _panel.setAttribute('role', 'complementary');
     _panel.setAttribute('aria-label', 'Prompter AI Assistant');
+    _panel.inert = true;
+    _panel.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && event.isTrusted) {
+        _cancelRequest();
+        _closePanel();
+      }
+    });
 
     _panel.innerHTML =
       // ── Header ────────────────────────────────────────────────────────────
@@ -425,7 +437,11 @@
         '<div id="pf-loading" style="display:none;text-align:center;padding:48px 0;color:rgba(255,255,255,0.45)">' +
           '<div class="pf-spin" style="font-size:30px;margin-bottom:14px">⟳</div>' +
           '<div id="pf-loading-msg" style="font-size:13px;font-weight:600;margin-bottom:6px">Analyzing prompt...</div>' +
-          '<div style="font-size:11px;color:rgba(255,255,255,0.3)">Reading conversation context…</div>' +
+          '<button class="pf-btn pf-btn-ghost" id="pf-cancel-btn">Cancel</button>' +
+        '</div>' +
+        '<div id="pf-error" role="alert" style="display:none;padding:24px 0">' +
+          '<p id="pf-error-message" style="color:#fca5a5;white-space:pre-wrap"></p>' +
+          '<button class="pf-btn pf-btn-ghost" id="pf-retry-btn">Try again</button>' +
         '</div>' +
 
         // Smart Interview questionnaire state (Step-by-step Wizard)
@@ -434,15 +450,15 @@
             '<span style="font-size:12px;font-weight:700;color:#f1f5f9">Smart Prompt Interview</span>' +
             '<span id="pf-wizard-progress" style="font-size:10px;color:rgba(255,255,255,0.4)">Question 1 of 3</span>' +
           '</div>' +
-          
+
           // Progress bar
           '<div style="width:100%;height:3px;background:rgba(255,255,255,0.05);border-radius:2px;margin-bottom:12px;overflow:hidden">' +
             '<div id="pf-wizard-progress-bar" style="width:33%;height:100%;background:linear-gradient(90deg,#4285F4,#9333EA);transition:width 0.3s ease"></div>' +
           '</div>' +
-          
+
           // Active Question Card
           '<div id="pf-interview-question-card" style="margin-bottom:12px"></div>' +
-          
+
           // AI Prompt Builder (Evolving Live)
           '<div class="pf-card" style="margin-bottom:12px;padding:9px;background:rgba(66,133,244,0.02);border-color:rgba(66,133,244,0.12)">' +
             '<div class="pf-label" style="margin-bottom:4px;font-size:8.5px">AI Prompt Builder (Evolving Live)</div>' +
@@ -451,7 +467,7 @@
             '<div style="font-size:9.5px;color:rgba(255,255,255,0.3);margin-bottom:2px">Evolving Prompt Draft:</div>' +
             '<textarea id="pf-builder-draft" readonly style="width:100%;min-height:54px;max-height:80px;font-size:10px;font-family:monospace;background:rgba(0,0,0,0.25);border:1px solid rgba(255,255,255,0.05);border-radius:6px;color:rgba(255,255,255,0.65);padding:4px 6px;resize:none;outline:none"></textarea>' +
           '</div>' +
-          
+
           '<div style="display:flex;gap:6px">' +
             '<button class="pf-btn pf-btn-secondary" id="pf-wizard-prev" style="flex:1;font-size:11px;padding:7px 10px">Back</button>' +
             '<button class="pf-btn pf-btn-primary" id="pf-interview-submit" style="flex:2;font-size:11px;padding:7px 10px">✨ Enhance with Context</button>' +
@@ -461,6 +477,7 @@
 
         // Result state
         '<div id="pf-result" style="display:none" class="pf-fade-in">' +
+          '<div id="pf-engine-label" role="status" style="font-size:11px;color:#bfdbfe;margin-bottom:10px"></div>' +
 
           // Score + Intent
           '<div style="display:flex;gap:12px;align-items:center;margin-bottom:2px">' +
@@ -517,6 +534,7 @@
       '<div id="pf-footer">' +
         '<div style="display:flex;gap:6px;margin-bottom:6px">' +
           '<button class="pf-btn pf-btn-primary" id="pf-replace-btn">⬆ Replace Prompt</button>' +
+          '<button class="pf-btn pf-btn-ghost" id="pf-undo-btn" disabled>Undo</button>' +
           '<button class="pf-btn pf-btn-secondary" id="pf-again-btn" title="Improve again">🔄</button>' +
         '</div>' +
         '<div style="display:flex;gap:6px">' +
@@ -529,24 +547,33 @@
       '</div>';
 
     document.body.appendChild(_panel);
+    _setView('idle');
 
-    _enhTA = document.getElementById('pf-enhanced-ta');
+    _enhTA = ownedElement('pf-enhanced-ta');
 
     // ── Wire events ──────────────────────────────────────────────────────────
-    document.getElementById('pf-close-btn').addEventListener('click', _closePanel);
-    document.getElementById('pf-minimize-btn').addEventListener('click', _closePanel);
-    document.getElementById('pf-diff-btn').addEventListener('click', _toggleDiff);
-    document.getElementById('pf-copy-btn').addEventListener('click', _copyEnhanced);
-    document.getElementById('pf-fav-btn').addEventListener('click', _toggleFav);
-    document.getElementById('pf-replace-btn').addEventListener('click', _replacePrompt);
-    document.getElementById('pf-again-btn').addEventListener('click', _improveAgain);
-    document.getElementById('pf-save-btn').addEventListener('click', _saveHistory);
-    document.getElementById('pf-export-btn').addEventListener('click', _exportJSON);
+    ownedElement('pf-close-btn').addEventListener('click', function () {
+      _cancelRequest();
+      _closePanel();
+    });
+    ownedElement('pf-cancel-btn').addEventListener('click', _cancelRequest);
+    ownedElement('pf-undo-btn').addEventListener('click', _undoReplacement);
+    ownedElement('pf-retry-btn').addEventListener('click', function (event) {
+      if (event.isTrusted && _retry) _enhance(_retry.action, _retry.textOverride);
+    });
+    ownedElement('pf-minimize-btn').addEventListener('click', _closePanel);
+    ownedElement('pf-diff-btn').addEventListener('click', _toggleDiff);
+    ownedElement('pf-copy-btn').addEventListener('click', _copyEnhanced);
+    ownedElement('pf-fav-btn').addEventListener('click', _toggleFav);
+    ownedElement('pf-replace-btn').addEventListener('click', _replacePrompt);
+    ownedElement('pf-again-btn').addEventListener('click', _improveAgain);
+    ownedElement('pf-save-btn').addEventListener('click', _saveHistory);
+    ownedElement('pf-export-btn').addEventListener('click', _exportJSON);
 
-    var imprToggle = document.getElementById('pf-impr-toggle');
+    var imprToggle = ownedElement('pf-impr-toggle');
     if (imprToggle) {
       imprToggle.addEventListener('click', function () {
-        var list = document.getElementById('pf-impr-list');
+        var list = ownedElement('pf-impr-list');
         if (!list) return;
         var open = list.style.display !== 'none';
         list.style.display = open ? 'none' : 'block';
@@ -561,24 +588,29 @@
 
   function _openPanel() {
     if (!_panel) _createPanel();
-    requestAnimationFrame(function () {
-      requestAnimationFrame(function () {
-        _panel.classList.add('pf-open');
-      });
-    });
     S.panelOpen = true;
+    _widget?.classList.add('pf-panel-open');
+    _panel.inert = false;
+    requestAnimationFrame(function () {
+      if (S.panelOpen) _panel?.classList.add('pf-open');
+    });
   }
 
   function _closePanel() {
-    if (_panel) _panel.classList.remove('pf-open');
+    if (_panel) {
+      if (_panel.contains(document.activeElement)) ownedElement('pf-main-widget-btn')?.focus();
+      _panel.classList.remove('pf-open');
+      _panel.inert = true;
+    }
     S.panelOpen = false;
   }
 
   // ── Panel state views ──────────────────────────────────────────────────────
   function _setView(which) {
-    var views = { idle: '#pf-idle', loading: '#pf-loading', result: '#pf-result', interview: '#pf-interview' };
+    var views = { idle: '#pf-idle', loading: '#pf-loading', result: '#pf-result', interview: '#pf-interview', error: '#pf-error' };
+    ownedElement('pf-footer').style.display = which === 'result' ? '' : 'none';
     Object.keys(views).forEach(function (k) {
-      var el = document.getElementById(views[k].slice(1));
+      var el = ownedElement(views[k].slice(1));
       if (el) el.style.display = k === which ? 'block' : 'none';
     });
   }
@@ -586,33 +618,38 @@
   function _showLoading(msg) {
     if (!_panel) _createPanel();
     _setView('loading');
-    var m = document.getElementById('pf-loading-msg');
+    var m = ownedElement('pf-loading-msg');
     if (m && msg) m.textContent = msg;
     _openPanel();
+    ownedElement('pf-cancel-btn').focus();
   }
 
   function _showResult(result) {
     if (!_panel) _createPanel();
     _setView('result');
+    var engineLabel = { chrome: 'Chrome on-device AI', cloud: 'Cloud provider', rules: 'Local rule-based' };
+    ownedElement('pf-engine-label').textContent =
+      [engineLabel[result.engine] || '', result.engineNotice, S.contextLabel].filter(Boolean).join(' · ');
+    ownedElement('pf-undo-btn').disabled = !S.undo;
 
-    var ring = document.getElementById('pf-score-ring');
-    if (ring && result.qualityScore !== undefined) ring.innerHTML = scoreRingHTML(result.qualityScore);
+    var ring = ownedElement('pf-score-ring');
+    if (ring && result.qualityScore !== undefined) ring.innerHTML = scoreRingHTML(Math.min(100, Math.max(0, Number(result.qualityScore) || 0)));
 
-    var intentEl = document.getElementById('pf-intent-tag');
+    var intentEl = ownedElement('pf-intent-tag');
     if (intentEl && result.intent) {
       var col = categoryColor(result.intent.category);
       intentEl.innerHTML = '<span class="pf-tag" style="background:' + col + '1a;color:' + col +
         ';border:1px solid ' + col + '33">' + _esc(result.intent.label || result.intent.category) + '</span>';
     }
 
-    var confEl = document.getElementById('pf-confidence');
+    var confEl = ownedElement('pf-confidence');
     if (confEl && result.intent) confEl.textContent = 'Confidence: ' + result.intent.confidence + '%';
 
-    var expEl = document.getElementById('pf-explanation');
+    var expEl = ownedElement('pf-explanation');
     if (expEl && result.explanation) expEl.textContent = result.explanation;
 
-    var missingCard = document.getElementById('pf-missing-card');
-    var missingTags = document.getElementById('pf-missing-tags');
+    var missingCard = ownedElement('pf-missing-card');
+    var missingTags = ownedElement('pf-missing-tags');
     if (missingCard && missingTags) {
       if (result.missingContext && result.missingContext.length) {
         missingCard.style.display = 'block';
@@ -625,9 +662,9 @@
       }
     }
 
-    var imprCard = document.getElementById('pf-impr-card');
-    var imprList = document.getElementById('pf-impr-list');
-    var imprCount = document.getElementById('pf-impr-count');
+    var imprCard = ownedElement('pf-impr-card');
+    var imprList = ownedElement('pf-impr-list');
+    var imprCount = ownedElement('pf-impr-count');
     if (imprCard && result.improvements && result.improvements.length) {
       imprCard.style.display = 'block';
       if (imprCount) imprCount.textContent = result.improvements.length;
@@ -645,8 +682,8 @@
       imprCard.style.display = 'none';
     }
 
-    var whyBetterCard = document.getElementById('pf-why-better-card');
-    var whyBetterList = document.getElementById('pf-why-better-list');
+    var whyBetterCard = ownedElement('pf-why-better-card');
+    var whyBetterList = ownedElement('pf-why-better-list');
     if (whyBetterCard && whyBetterList) {
       if (result.whyBetter && result.whyBetter.length) {
         whyBetterCard.style.display = 'block';
@@ -661,8 +698,8 @@
       }
     }
 
-    var asmCard = document.getElementById('pf-assumptions-card');
-    var asmList = document.getElementById('pf-assumptions-list');
+    var asmCard = ownedElement('pf-assumptions-card');
+    var asmList = ownedElement('pf-assumptions-list');
     if (asmCard && asmList) {
       if (result.assumptions && result.assumptions.length) {
         asmCard.style.display = 'block';
@@ -681,12 +718,12 @@
       _enhTA.value = result.enhancedPrompt || '';
       if (_diffView && _diffView.parentNode) { _diffView.remove(); _diffView = null; }
       _enhTA.style.display = '';
-      var diffBtn = document.getElementById('pf-diff-btn');
+      var diffBtn = ownedElement('pf-diff-btn');
       if (diffBtn) diffBtn.classList.remove('active');
       S.showingDiff = false;
     }
 
-    var favBtn = document.getElementById('pf-fav-btn');
+    var favBtn = ownedElement('pf-fav-btn');
     if (favBtn) favBtn.textContent = S.isFavorite ? '★' : '☆';
 
     _openPanel();
@@ -694,20 +731,8 @@
 
   function _showError(msg) {
     if (!_panel) _createPanel();
-    _setView('result');
-    var r = document.getElementById('pf-result');
-    if (r) r.innerHTML =
-      '<div style="text-align:center;padding:36px 0;animation:pfFadeIn 0.3s ease">' +
-      '<div style="font-size:32px;margin-bottom:10px">❌</div>' +
-      '<div style="color:#fca5a5;font-size:13px;font-weight:600;margin-bottom:8px">Enhancement Failed</div>' +
-      '<div style="color:rgba(255,255,255,0.35);font-size:11.5px;line-height:1.6;max-width:280px;margin:0 auto">' +
-      _esc(msg) + '</div>' +
-      '<button id="pf-retry-btn" style="margin-top:14px;padding:8px 18px;border-radius:9px;' +
-      'background:rgba(59,130,246,0.15);border:1px solid rgba(59,130,246,0.25);' +
-      'color:#93c5fd;cursor:pointer;font-size:12px;font-family:inherit;font-weight:600">↩ Try Again</button>' +
-      '</div>';
-    var retryBtn = document.getElementById('pf-retry-btn');
-    if (retryBtn) retryBtn.addEventListener('click', function () { _enhance('enhance'); });
+    _setView('error');
+    ownedElement('pf-error-message').textContent = msg;
     _openPanel();
   }
 
@@ -715,7 +740,7 @@
   function _toggleDiff() {
     if (!S.lastResult || !S.lastOriginal) return;
     S.showingDiff = !S.showingDiff;
-    var diffBtn = document.getElementById('pf-diff-btn');
+    var diffBtn = ownedElement('pf-diff-btn');
     if (diffBtn) diffBtn.classList.toggle('active', S.showingDiff);
 
     if (S.showingDiff) {
@@ -733,76 +758,94 @@
   }
 
   // ─── Panel Actions ───────────────────────────────────────────────────────────
-  function _replacePrompt() {
-    var text = _enhTA ? _enhTA.value.trim() : '';
-    if (!text && S.lastResult) text = S.lastResult.enhancedPrompt || '';
-    if (!text) { showToast('No enhanced prompt to insert', 'error'); return; }
-    var ok = setPromptText(text);
-    if (ok) {
-      showToast('Prompt replaced! ✨', 'success');
-      _closePanel();
-    } else {
-      navigator.clipboard.writeText(text).then(function () {
-        showToast('Copied to clipboard (direct insert unavailable)', 'success');
-      }).catch(function () { showToast('Could not insert or copy prompt', 'error'); });
+  function _replacePrompt(event) {
+    if (!event.isTrusted || !S.target || S.target.url !== location.href) return;
+    var text = _enhTA?.value.trim();
+    if (!text) return showToast('No enhanced prompt to insert', 'error');
+    var input = findInput();
+    if (!input || readDraft(input) !== S.target.draft ||
+        (S.target.input && S.target.input.isConnected && input !== S.target.input)) {
+      showToast('The draft changed. Copy the result or enhance the current draft again.', 'error');
+      return;
     }
-
-    // Record that they accepted/improved the prompt
-    chrome.runtime.sendMessage({
-      type: 'RECORD_ANALYTICS',
-      platform: PLAT.name,
-      improved: true
-    });
+    var previous = readDraft(input);
+    try {
+      if (!setPromptText(input, text)) throw new Error();
+    } catch {
+      showToast('Direct insert is unavailable. Use Copy to keep the result.', 'error');
+      return;
+    }
+    S.undo = { input: input, draft: previous, inserted: readDraft(input), url: location.href };
+    ownedElement('pf-undo-btn').disabled = false;
+    showToast('Prompt replaced', 'success');
+    send({ type: 'RECORD_ANALYTICS', platform: PLAT.name, improved: true, action: S.action,
+      provider: S.lastResult.engine, category: S.lastResult.intent.category,
+      qualityScore: S.lastResult.qualityScore }).catch(function () {});
   }
 
-  function _copyEnhanced() {
+  function _undoReplacement(event) {
+    if (!event.isTrusted || !S.undo) return;
+    var undo = S.undo;
+    if (undo.url !== location.href || !undo.input.isConnected || readDraft(undo.input) !== undo.inserted) {
+      showToast('The draft changed after replacement.', 'error');
+      return;
+    }
+    if (setPromptText(undo.input, undo.draft)) {
+      S.undo = null;
+      ownedElement('pf-undo-btn').disabled = true;
+      showToast('Original draft restored', 'success');
+    }
+  }
+
+  function _copyEnhanced(event) {
+    if (!event.isTrusted) return;
     var text = _enhTA ? _enhTA.value.trim() : '';
     if (!text) return;
     navigator.clipboard.writeText(text).then(function () {
-      var btn = document.getElementById('pf-copy-btn');
+      var btn = ownedElement('pf-copy-btn');
       if (btn) { btn.textContent = '✅'; setTimeout(function () { btn.textContent = '📋'; }, 1600); }
     }).catch(function () { showToast('Clipboard access denied', 'error'); });
   }
 
-  function _toggleFav() {
-    if (!S.lastResult) return;
-    S.isFavorite = !S.isFavorite;
-    var btn = document.getElementById('pf-fav-btn');
-    if (btn) btn.textContent = S.isFavorite ? '★' : '☆';
-    _doSaveHistory(S.isFavorite);
-    showToast(S.isFavorite ? 'Saved to favorites ★' : 'Removed from favorites', 'info');
+  async function _toggleFav(event) {
+    if (!event.isTrusted || !S.lastResult) return;
+    var favorite = !S.isFavorite;
+    if (!await _doSaveHistory(favorite)) return;
+    S.isFavorite = favorite;
+    var btn = ownedElement('pf-fav-btn');
+    if (btn) btn.textContent = favorite ? '★' : '☆';
+    showToast(favorite ? 'Saved to favorites ★' : 'Removed from favorites', 'info');
   }
 
-  function _improveAgain() {
-    var text = _enhTA ? _enhTA.value.trim() : '';
-    if (!text) text = S.lastOriginal;
-    if (!text) { showToast('No prompt to improve', 'error'); return; }
+  function _improveAgain(event) {
+    if (!event.isTrusted) return;
+    var text = _enhTA?.value.trim() || S.lastOriginal;
+    if (!text) return showToast('No prompt to improve', 'error');
     _enhance('enhance', text);
   }
 
-  function _saveHistory() {
-    if (!S.lastResult) { showToast('Nothing to save yet', 'error'); return; }
-    _doSaveHistory(S.isFavorite);
-    var btn = document.getElementById('pf-save-btn');
-    if (btn) {
-      btn.textContent = '✅ Saved!';
-      setTimeout(function () { btn.textContent = '💾 Save'; }, 1800);
+  async function _saveHistory(event) {
+    if (!event.isTrusted || !S.lastResult) return;
+    if (await _doSaveHistory(S.isFavorite)) showToast('Saved to local history', 'success');
+  }
+
+  async function _doSaveHistory(favorite, quiet) {
+    if (!S.lastResult) return false;
+    try {
+      await send({
+        type: 'SAVE_HISTORY', id: S.historyId, result: S.lastResult,
+        original: S.lastOriginal, enhanced: _enhTA?.value.trim() || S.lastResult.enhancedPrompt,
+        action: S.action, platform: PLAT.name, favorite: !!favorite,
+      });
+      return true;
+    } catch (error) {
+      if (!quiet) showToast(error.message, 'error');
+      return false;
     }
   }
 
-  function _doSaveHistory(favorite) {
-    if (!S.lastResult) return;
-    chrome.runtime.sendMessage({
-      type: 'SAVE_HISTORY',
-      original: S.lastOriginal,
-      enhanced: S.lastResult.enhancedPrompt || '',
-      action: 'enhance',
-      platform: PLAT.name,
-      favorite: !!favorite,
-    });
-  }
-
-  function _exportJSON() {
+  function _exportJSON(event) {
+    if (!event.isTrusted) return;
     if (!S.lastResult) { showToast('No result to export yet', 'error'); return; }
     var data = {
       original: S.lastOriginal,
@@ -825,61 +868,27 @@
     } catch (e) { showToast('Export failed', 'error'); }
   }
 
-  // ─── Adaptive Question Banks ────────────────────────────────────────────────
-  var INTERVIEW_QUESTIONS = {
-    coding: [
-      { id: 'language', q: 'Programming Language', opts: ['Python', 'JavaScript', 'TypeScript', 'Go', 'Rust', 'Java', 'C++', 'Other'] },
-      { id: 'output', q: 'Expected Output', opts: ['Full code implementation', 'Snippet / Code block', 'With step explanation', 'With Unit Tests'] },
-      { id: 'framework', q: 'Framework / Environment', opts: ['React', 'Vue', 'Node.js', 'Django', 'FastAPI', 'None / Plain'] }
-    ],
-    'image-generation': [
-      { id: 'style', q: 'Artistic Style', opts: ['Photorealistic', 'Digital illustration', 'Oil painting', 'Vector logo', 'Anime / Manga', '3D render'] },
-      { id: 'lighting', q: 'Mood & Lighting', opts: ['Bright & vibrant', 'Dark & moody', 'Cinematic', 'Soft studio lighting', 'Golden hour natural'] },
-      { id: 'ratio', q: 'Aspect Ratio', opts: ['1:1 Square', '16:9 Landscape', '9:16 Portrait', '4:3 Standard'] }
-    ],
-    research: [
-      { id: 'level', q: 'Target Audience / Level', opts: ['General public', 'Undergraduate student', 'Professional executive', 'Scientific / Academic researcher'] },
-      { id: 'format', q: 'Output Format', opts: ['Executive summary', 'Comprehensive review', 'Bullet point outline', 'Draft report'] },
-      { id: 'range', q: 'Date / Time Range', opts: ['Recent (past year)', 'Historical', 'No constraint'] }
-    ],
-    writing: [
-      { id: 'tone', q: 'Tone of Voice', opts: ['Professional', 'Casual / Conversational', 'Creative / Storyteller', 'Academic / Strict', 'Persuasive'] },
-      { id: 'length', q: 'Target Length', opts: ['Very short (<150 words)', 'Medium (300-800 words)', 'Long (800+ words)'] },
-      { id: 'format', q: 'Writing Format', opts: ['Blog post', 'Formal email', 'Essay / Article', 'Social media caption'] }
-    ],
-    business: [
-      { id: 'goal', q: 'Strategic Objective', opts: ['Inform / Educate', 'Increase conversions', 'Solve a problem', 'Pitch investors'] },
-      { id: 'audience', q: 'Target Audience', opts: ['C-Suite / Executives', 'Customers / Clients', 'Internal team', 'General public'] },
-      { id: 'tone', q: 'Tone', opts: ['Executive', 'Friendly / Accessible', 'Consultative', 'Data-driven'] }
-    ],
-    general: [
-      { id: 'goal', q: 'Primary Goal', opts: ['Learn a topic', 'Create content', 'Troubleshoot / Debug', 'Generate ideas'] },
-      { id: 'format', q: 'Preferred Format', opts: ['Bullet points', 'Detailed guide', 'Structured table', 'Conversational'] },
-      { id: 'style', q: 'Response Style', opts: ['Concise & direct', 'Detailed & analytical', 'Creative'] }
-    ]
-  };
-
   // ─── Smart Interview State & Rendering (Claude-Style Wizard) ─────────────────
   var _selectedAnswers = {};
   var _rememberChoices = {};
   var _useDefaults = {};
 
-  function _showInterview(questions, prompt, action, category) {
+  function _showInterview(questions, prompt, action, category, source, initialResult) {
     if (!_panel) _createPanel();
     _setView('interview');
     _openPanel();
 
-    var progressText = document.getElementById('pf-wizard-progress');
-    var progressBar = document.getElementById('pf-wizard-progress-bar');
-    var questionCard = document.getElementById('pf-interview-question-card');
-    
-    var builderOriginal = document.getElementById('pf-builder-original');
-    var builderAnswers = document.getElementById('pf-builder-answers');
-    var builderDraft = document.getElementById('pf-builder-draft');
-    
-    var prevBtn = document.getElementById('pf-wizard-prev');
-    var submitBtn = document.getElementById('pf-interview-submit');
-    var skipBtn = document.getElementById('pf-interview-skip');
+    var progressText = ownedElement('pf-wizard-progress');
+    var progressBar = ownedElement('pf-wizard-progress-bar');
+    var questionCard = ownedElement('pf-interview-question-card');
+
+    var builderOriginal = ownedElement('pf-builder-original');
+    var builderAnswers = ownedElement('pf-builder-answers');
+    var builderDraft = ownedElement('pf-builder-draft');
+
+    var prevBtn = ownedElement('pf-wizard-prev');
+    var submitBtn = ownedElement('pf-interview-submit');
+    var skipBtn = ownedElement('pf-interview-skip');
 
     var currentStepIndex = 0;
     _selectedAnswers = {};
@@ -900,7 +909,7 @@
       if (builderAnswers) {
         builderAnswers.textContent = ansParts.length > 0 ? ansParts.join(', ') : 'None';
       }
-      
+
       var draft = prompt;
       var contextLines = [];
       Object.keys(_selectedAnswers).forEach(function (k) {
@@ -917,9 +926,10 @@
     }
 
     // Load saved preferences to prepopulate or auto-apply
-    chrome.runtime.sendMessage({ type: 'GET_INTERVIEW_PREFS' }, function (res) {
-      var savedPrefs = (res && res.prefs && res.prefs[category]) || {};
-      
+    function applyPrefs(res) {
+      if (source.url !== location.href || S.source !== source) return;
+      var savedPrefs = source.useMemory ? res?.prefs || {} : {};
+
       // Pre-fill answers with saved preferences
       questions.forEach(function (q) {
         if (savedPrefs[q.id]) {
@@ -927,26 +937,27 @@
           _rememberChoices[q.id] = true; // Auto-enable check since it came from memory
         }
       });
-      
+
       updatePromptBuilder();
-      
+
       // Auto-bypass questions that have defaults saved if they are already answered
-      var firstUnanswered = 0;
+      var firstUnanswered = -1;
       for (var i = 0; i < questions.length; i++) {
         if (!_selectedAnswers[questions[i].id]) {
           firstUnanswered = i;
           break;
         }
       }
-      
-      // If all questions are pre-answered, start at step 0 anyway to review, or last step. Let's start at first unanswered or 0.
-      renderStep(firstUnanswered < questions.length ? firstUnanswered : 0);
-    });
+
+      renderStep(Math.max(0, firstUnanswered));
+    }
+    if (source.useMemory) send({ type: 'GET_INTERVIEW_PREFS', category: category }).then(applyPrefs, function () { applyPrefs(); });
+    else applyPrefs();
 
     function renderStep(stepIndex) {
       currentStepIndex = stepIndex;
       var totalSteps = questions.length;
-      
+
       if (progressText) {
         progressText.textContent = 'Question ' + (stepIndex + 1) + ' of ' + totalSteps;
       }
@@ -1007,7 +1018,7 @@
           updatePillSelection(opt);
           updatePromptBuilder();
           savePrefsIfChecked(q.id, opt);
-          
+
           // Auto-advance if not the last question
           if (stepIndex < totalSteps - 1) {
             setTimeout(function () {
@@ -1023,7 +1034,7 @@
       var otherPill = document.createElement('span');
       otherPill.textContent = 'Other...';
       otherPill.style.cssText = 'font-size:10.5px;padding:5px 9px;border-radius:10px;border:1px solid rgba(255,255,255,0.08);cursor:pointer;transition:all 0.15s;background:rgba(255,255,255,0.02);color:rgba(255,255,255,0.6)';
-      
+
       var isCustomValue = selectedVal && !q.options.includes(selectedVal) && selectedVal !== 'Skipped';
       if (isCustomValue) {
         otherPill.style.background = 'rgba(66, 133, 244, 0.15)';
@@ -1044,7 +1055,7 @@
       var skipPill = document.createElement('span');
       skipPill.textContent = 'Skip';
       skipPill.style.cssText = 'font-size:10.5px;padding:5px 9px;border-radius:10px;border:1px solid rgba(255,255,255,0.08);cursor:pointer;transition:all 0.15s;background:rgba(255,255,255,0.02);color:rgba(255,255,255,0.6)';
-      
+
       if (selectedVal === 'Skipped') {
         skipPill.style.background = 'rgba(255,255,255,0.08)';
         skipPill.style.color = 'rgba(255,255,255,0.85)';
@@ -1055,7 +1066,7 @@
         otherContainer.style.display = 'none';
         updatePillSelection('Skip');
         updatePromptBuilder();
-        
+
         // Auto-advance
         if (stepIndex < totalSteps - 1) {
           setTimeout(function () {
@@ -1124,12 +1135,12 @@
       }
 
       function savePrefsIfChecked(qid, val) {
-        if (_rememberChoices[qid] || _useDefaults[qid]) {
-          chrome.runtime.sendMessage({
+        if ((_rememberChoices[qid] || _useDefaults[qid]) && val !== 'Skipped') {
+          send({
             type: 'SAVE_INTERVIEW_PREFS',
             category: category,
             answers: { [qid]: val }
-          });
+          }).catch(function () {});
         }
       }
     }
@@ -1147,11 +1158,13 @@
     var newSubmit = submitBtn.cloneNode(true);
     submitBtn.parentNode.replaceChild(newSubmit, submitBtn);
     submitBtn = newSubmit;
-    submitBtn.addEventListener('click', function () {
+    submitBtn.addEventListener('click', function (event) {
+      if (!event.isTrusted || source.url !== location.href || S.source !== source) return;
       var contextParts = [];
       Object.keys(_selectedAnswers).forEach(function (key) {
         if (_selectedAnswers[key] && _selectedAnswers[key] !== 'Skipped') {
-          contextParts.push(key + ': ' + _selectedAnswers[key]);
+          var question = questions.find(function (q) { return q.id === key; });
+          if (question) contextParts.push(question.question + ' ' + _selectedAnswers[key]);
         }
       });
       var contextAnnotation = '';
@@ -1159,176 +1172,136 @@
         contextAnnotation = '\n\n=== ADDITIONAL USER PREFERENCES ===\n- ' + contextParts.join('\n- ');
       }
 
-      _doEnhance(prompt, action, contextAnnotation, true, true);
+      if (contextAnnotation) _doEnhance(source, contextAnnotation, true, true);
+      else _presentResult(source, initialResult, false);
     });
 
     var newSkip = skipBtn.cloneNode(true);
     skipBtn.parentNode.replaceChild(newSkip, skipBtn);
     skipBtn = newSkip;
-    skipBtn.addEventListener('click', function () {
-      _doEnhance(prompt, action, '', false, true);
+    skipBtn.addEventListener('click', function (event) {
+      if (event.isTrusted && S.source === source && source.url === location.href) _presentResult(source, initialResult, false);
     });
   }
 
+
   // ─── Core Enhancement Logic ──────────────────────────────────────────────────
-  var _busy = false;
+  var _pending = null;
+  var _retry = null;
 
-  function _enhance(action, textOverride) {
-    if (_busy) return;
-    action = action || 'enhance';
+  async function send(message) {
+    var response = await chrome.runtime.sendMessage(message);
+    if (!response?.success) throw new Error(response?.error || 'Prompter AI is unavailable. Reload this page and try again.');
+    return response;
+  }
 
-    var prompt = textOverride || getPromptText();
+  function _cancelRequest() {
+    if (_pending) {
+      var requestId = _pending.id;
+      _pending = null;
+      if (requestId) send({ type: 'CANCEL_ENHANCEMENT', requestId: requestId }).catch(function () {});
+    }
+    S.source = null;
+    _updateWidgetState('idle');
+    if (_panel) _setView(S.lastResult ? 'result' : 'idle');
+  }
+
+  async function _enhance(action, textOverride) {
+    if (_pending || !isSupportedPage()) return;
+    var input = findInput();
+    var draft = readDraft(input);
+    var selection = window.getSelection()?.toString().trim() || '';
+    var prompt = (textOverride || draft || selection).trim();
     if (!prompt) {
-      showToast('Please type a prompt first!', 'error');
+      showToast('Type or select a prompt first', 'error');
       _openPanel();
       return;
     }
-
-    _doEnhance(prompt, action, '', false, false);
+    if (prompt.length > 19000) {
+      showToast('Shorten the prompt to 19,000 characters or less.', 'error');
+      return;
+    }
+    var source = { url: location.href, input: input, draft: draft, prompt: prompt, action: action || 'enhance' };
+    var preparation = { id: null };
+    _pending = preparation;
+    S.source = source;
+    _retry = { action: source.action, textOverride: textOverride };
+    try {
+      var settings = await send({ type: 'GET_WIDGET_SETTINGS' });
+      if (_pending !== preparation || location.href !== source.url) return;
+      source.useMemory = settings.useMemory;
+      source.contextMode = settings.contextMode;
+      source.context = '';
+      if (settings.contextMode === 'manual') {
+        var manual = window.prompt('Manual context for this enhancement', selection === prompt ? '' : selection);
+        if (manual === null) { _cancelRequest(); return; }
+        source.context = manual.trim().slice(0, 12000);
+        if (source.context) source.contextLabel = 'Manual context';
+      } else if (settings.contextMode !== 'prompt_only') {
+        source.context = getConversationContext(settings.contextMode, prompt, selection);
+        if (source.context) source.contextLabel = 'Visible chat context (may be partial)';
+      }
+      _doEnhance(source, '', false, false);
+    } catch (error) {
+      if (_pending !== preparation || location.href !== source.url) return;
+      _pending = null;
+      _showError(error.message);
+    }
   }
 
-  function _doEnhance(prompt, action, contextAnnotation, interviewUsed, skipInterview) {
-    chrome.storage.local.get(['prompter_settings', 'promptforge_settings'], function (stored) {
-      var cfg = stored.prompter_settings || stored.promptforge_settings || {};
-      var provider = cfg.provider || 'gemini';
-      var apiKey = (cfg.providerKeys && cfg.providerKeys[provider]) || cfg.apiKey || '';
-      var model = (cfg.providerModels && cfg.providerModels[provider]) || cfg.preferredModel || '';
-
-      if (!apiKey) {
-        _showError(
-          'No API key configured for ' + provider.charAt(0).toUpperCase() + provider.slice(1) + '.\n\n' +
-          'Open Settings → API Configuration → add your key.\n\n' +
-          'Keys are stored locally and never shared.'
-        );
-        return;
-      }
-
-      // Prompt Safety Scanner
-      var SENSITIVE_REGEX = /(?:sk-[a-zA-Z0-9]{20,}|AIzaSy[a-zA-Z0-9_-]{33}|gsk_[a-zA-Z0-9]{30,}|Bearer\s+[a-zA-Z0-9._-]{20,}|(?:password|secret|api_key|access_token)\s*[:=]\s*["']?[a-zA-Z0-9._-]{8,})/i;
-      if (cfg.safetyChecksEnabled !== false && SENSITIVE_REGEX.test(prompt)) {
-        if (!confirm('⚠️ Security Warning:\n\nPossible API Key, Secret Token, or Password detected in your prompt text.\n\nAre you sure you want to proceed sending this to ' + provider.toUpperCase() + '?')) {
-          return;
-        }
-      }
-
-      _busy = true;
-      S.isFavorite = false;
-      S.showingDiff = false;
-
-      if (_diffView && _diffView.parentNode) { _diffView.remove(); _diffView = null; }
-      var diffBtn = document.getElementById('pf-diff-btn');
-      if (diffBtn) diffBtn.classList.remove('active');
-
-      _updateWidgetState('loading');
-      _showLoading(
-        action === 'rewrite' ? 'Rewriting prompt…' :
-        action === 'analyze' ? 'Analyzing quality…' : 'Enhancing prompt…'
-      );
-
-      var convCtx = getConversationContext();
-
-      var keepAliveInterval = setInterval(function () {
-        chrome.runtime.sendMessage({ type: 'KEEPALIVE' }, function () {
-          if (chrome.runtime.lastError) {}
-        });
-      }, 10000);
-
-      chrome.runtime.sendMessage({
-        type: 'GET_ENHANCEMENT',
-        prompt: prompt + (contextAnnotation || ''),
-        apiKey: apiKey,
-        model: model,
-        provider: provider,
-        targetProfile: cfg.targetProfile || provider,
-        fullAnalysis: true,
-        conversationContext: convCtx,
-        action: action,
-        skipInterview: !!skipInterview,
-      }, function (resp) {
-        clearInterval(keepAliveInterval);
-        _busy = false;
-        _updateWidgetState('idle');
-
-        if (chrome.runtime.lastError) {
-          var errMsg = chrome.runtime.lastError.message || '';
-          if (/network|fetch|offline/i.test(errMsg)) {
-            _showError('No internet connection. Please check your network and try again.');
-          } else {
-            _showError('Extension error: ' + errMsg + '\n\nTry reloading the page.');
-          }
-          return;
-        }
-        if (!resp) { _showError('Background service unavailable. Try reloading the page.'); return; }
-        if (!resp.success) {
-          var altProvider = provider === 'gemini' ? 'groq' : 'gemini';
-          var altKey = (cfg.providerKeys && cfg.providerKeys[altProvider]) || '';
-          if (altKey) {
-            if (confirm('⚠️ Provider ' + provider.toUpperCase() + ' Error:\n' + resp.error + '\n\nWould you like to retry automatically using ' + altProvider.toUpperCase() + '?')) {
-              cfg.provider = altProvider;
-              chrome.storage.local.set({ prompter_settings: cfg }, function() {
-                _doEnhance(prompt, action, contextAnnotation, interviewUsed, skipInterview);
-              });
-              return;
-            }
-          }
-          _showError(resp.error || 'Enhancement failed. Please check your API key in Settings.');
-          return;
-        }
-
-        // v2.2 Contextual Intelligence Engine: Only trigger interview wizard if confidence is low (<60)
-        var confVal = (resp.result && resp.result.confidenceScore !== undefined) ? resp.result.confidenceScore : (resp.result && resp.result.intent ? resp.result.intent.confidence : 100);
-        if (!skipInterview && confVal < 60 && resp.result && resp.result.interviewQuestions && resp.result.interviewQuestions.length > 0) {
-          _showInterview(resp.result.interviewQuestions, prompt, action, resp.result.intent.category || 'general');
-          return;
-        }
-
-        S.lastOriginal = prompt;
-        S.lastResult = resp.result || {
-          qualityScore: 72,
-          intent: { category: 'general', confidence: 75, label: 'General' },
-          missingContext: [],
-          improvements: [],
-          enhancedPrompt: resp.text || prompt,
-          explanation: 'Prompt enhanced successfully.',
-        };
-
-        _showResult(S.lastResult);
-
-        chrome.runtime.sendMessage({ type: 'INCREMENT_BADGE' });
-        chrome.runtime.sendMessage({
-          type: 'SAVE_HISTORY',
-          original: prompt,
-          enhanced: S.lastResult.enhancedPrompt,
-          action: action,
-          platform: PLAT.name,
-        });
-
-        // Record initial analytics event
-        chrome.runtime.sendMessage({
-          type: 'RECORD_ANALYTICS',
-          platform: PLAT.name,
-          provider: provider,
-          action: action,
-          category: S.lastResult.intent.category || 'general',
-          qualityScore: S.lastResult.qualityScore || 0,
-          improved: false,
-          interviewUsed: !!interviewUsed
-        });
+  async function _doEnhance(source, preferences, interviewUsed, skipInterview) {
+    if (location.href !== source.url || S.source !== source) return;
+    var request = { id: crypto.randomUUID() };
+    _pending = request;
+    _updateWidgetState('loading');
+    _showLoading(source.action === 'analyze' ? 'Analyzing prompt…' : 'Enhancing prompt…');
+    try {
+      var reply = await send({
+        type: 'GET_ENHANCEMENT', requestId: request.id, action: source.action,
+        prompt: (source.prompt + preferences).slice(0, 20000),
+        conversationContext: source.context, contextMode: source.contextMode,
+        skipInterview: skipInterview || source.action === 'analyze',
       });
-    });
+      if (_pending !== request || source.url !== location.href) return;
+      var result = reply.result;
+      if (!skipInterview && result.interviewQuestions?.length && source.action !== 'analyze') {
+        _showInterview(result.interviewQuestions, source.prompt, source.action, result.intent.category, source, result);
+      } else {
+        _presentResult(source, result, interviewUsed);
+      }
+    } catch (error) {
+      if (_pending === request && source.url === location.href) _showError(error.message);
+    } finally {
+      if (_pending === request) {
+        _pending = null;
+        _updateWidgetState('idle');
+      }
+    }
+  }
+
+  function _presentResult(source, result, interviewUsed) {
+    S.lastOriginal = source.prompt;
+    S.lastResult = result;
+    S.isFavorite = false;
+    S.historyId = crypto.randomUUID();
+    S.action = source.action;
+    S.target = source;
+    S.contextLabel = source.contextLabel;
+    _showResult(result);
+    _doSaveHistory(false, true);
+    send({ type: 'INCREMENT_BADGE' }).catch(function () {});
+    send({
+      type: 'RECORD_ANALYTICS', platform: PLAT.name, provider: result.engine,
+      action: source.action, category: result.intent.category, qualityScore: result.qualityScore,
+      improved: false, interviewUsed: interviewUsed,
+    }).catch(function () {});
   }
 
   // ─── Floating Widget ─────────────────────────────────────────────────────────
   var _widget = null;
 
   function _buildWidget() {
-    var existing = document.getElementById('pf-widget');
-    if (existing) {
-      _widget = existing;
-      return;
-    }
-    _widget = null;
-
+    if (_widget?.isConnected || !document.body) return;
     var CSS = '' +
       '<style>' +
       '@keyframes pfWPulse{0%,100%{box-shadow:0 4px 20px rgba(66,133,244,0.4),0 0 0 0 rgba(66,133,244,0.15)}' +
@@ -1338,6 +1311,7 @@
       'display:flex;flex-direction:column;align-items:flex-end;gap:7px;' +
       'font-family:Inter,system-ui,sans-serif;cursor:grab}' +
       '#pf-widget:active{cursor:grabbing}' +
+      '@media (min-width:520px){#pf-widget.pf-panel-open:not(.pf-custom-position){right:410px}}' +
       '#pf-widget-subs{display:flex;flex-direction:column;gap:5px;align-items:flex-end;' +
       'opacity:0;transform:translateY(10px) scale(0.97);pointer-events:none;' +
       'transition:opacity 0.2s,transform 0.2s cubic-bezier(0.34,1.56,0.64,1)}' +
@@ -1358,7 +1332,7 @@
     _widget = document.createElement('div');
     _widget.id = 'pf-widget';
     _widget.innerHTML = CSS +
-      '<div id="pf-widget-subs">' +
+      '<div id="pf-widget-subs" inert>' +
         '<button class="pf-ws-btn" id="pf-ws-analyze">🔍 Analyze</button>' +
         '<button class="pf-ws-btn" id="pf-ws-rewrite">🔄 Rewrite</button>' +
         '<button class="pf-ws-btn" id="pf-ws-templates">🗂️ Templates</button>' +
@@ -1367,7 +1341,7 @@
           'style="background:rgba(66,133,244,0.12);border-color:rgba(66,133,244,0.25);color:#93c5fd">' +
           '📊 Assistant Panel</button>' +
       '</div>' +
-      '<button id="pf-main-widget-btn" title="Enhance Prompt — Ctrl+Shift+E">' +
+      '<button id="pf-main-widget-btn" aria-label="Enhance prompt or open Prompter AI actions" aria-controls="pf-widget-subs" aria-expanded="false" title="Enhance Prompt — Ctrl+Shift+E">' +
         '<span style="font-size:8px;position:absolute;top:2px;opacity:0.35">⠿</span>' +
         '<span id="pf-wi">✨</span>' +
       '</button>';
@@ -1376,24 +1350,23 @@
     _widget.style.display = 'flex';
 
     // Restore saved widget coordinates
-    chrome.storage.local.get(['prompter_widget_positions'], function (res) {
-      var positions = res.prompter_widget_positions || {};
-      var pos = positions[hostname];
-      if (pos && pos.top !== undefined && pos.left !== undefined) {
-        _widget.style.top = pos.top + 'px';
-        _widget.style.left = pos.left + 'px';
-        _widget.style.bottom = 'auto';
-        _widget.style.right = 'auto';
+    var widget = _widget;
+    send({ type: 'GET_WIDGET_SETTINGS' }).then(function (response) {
+      var pos = response.position;
+      if (widget === _widget && pos && Number.isFinite(pos.top) && Number.isFinite(pos.left)) {
+        positionWidget(pos.left, pos.top);
       }
-    });
+    }).catch(function () {});
 
-    var mainBtn = document.getElementById('pf-main-widget-btn');
-    var subsEl  = document.getElementById('pf-widget-subs');
+    var mainBtn = ownedElement('pf-main-widget-btn');
+    var subsEl  = ownedElement('pf-widget-subs');
     var _expanded = false;
 
     function toggleSubs() {
       _expanded = !_expanded;
       subsEl.classList.toggle('pf-xs-open', _expanded);
+      subsEl.inert = !_expanded;
+      mainBtn.setAttribute('aria-expanded', String(_expanded));
     }
 
     var isDragging = false;
@@ -1401,6 +1374,7 @@
 
     // Draggable behavior on mousedown
     mainBtn.addEventListener('mousedown', function (e) {
+      if (!e.isTrusted || e.button !== 0) return;
       isDragging = false;
       startX = e.clientX;
       startY = e.clientY;
@@ -1412,24 +1386,15 @@
         var dy = moveEv.clientY - startY;
         if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
           isDragging = true;
-          _widget.style.left = (initialLeft + dx) + 'px';
-          _widget.style.top = (initialTop + dy) + 'px';
-          _widget.style.bottom = 'auto';
-          _widget.style.right = 'auto';
+          if (_widget === widget) positionWidget(initialLeft + dx, initialTop + dy);
         }
       }
 
-      function onMouseUp(upEv) {
+      function onMouseUp() {
         window.removeEventListener('mousemove', onMouseMove);
         window.removeEventListener('mouseup', onMouseUp);
-        
-        if (isDragging) {
-          var pos = { top: _widget.offsetTop, left: _widget.offsetLeft };
-          chrome.storage.local.get(['prompter_widget_positions'], function(res) {
-            var positions = res.prompter_widget_positions || {};
-            positions[hostname] = pos;
-            chrome.storage.local.set({ prompter_widget_positions: positions });
-          });
+        if (isDragging && _widget === widget) {
+          send({ type: 'SET_WIDGET_POSITION', top: widget.offsetTop, left: widget.offsetLeft }).catch(function () {});
         }
       }
 
@@ -1439,7 +1404,7 @@
 
     mainBtn.addEventListener('click', function (e) {
       e.stopPropagation();
-      if (isDragging) return; 
+      if (!e.isTrusted || isDragging && e.detail > 0) return;
       if (getPromptText()) {
         if (_expanded) toggleSubs();
         _enhance('enhance');
@@ -1448,33 +1413,56 @@
       }
     });
 
-    mainBtn.addEventListener('contextmenu', function (e) { e.preventDefault(); toggleSubs(); });
+    mainBtn.addEventListener('contextmenu', function (e) {
+      if (!e.isTrusted) return;
+      e.preventDefault();
+      mainBtn.focus();
+      toggleSubs();
+    });
+    widget.addEventListener('keydown', function (event) {
+      if (!event.isTrusted) return;
+      if (event.key === 'ArrowDown' && !_expanded) {
+        event.preventDefault();
+        toggleSubs();
+        subsEl.querySelector('button')?.focus();
+      } else if (event.key === 'Escape' && _expanded) {
+        toggleSubs();
+        mainBtn.focus();
+      }
+    });
 
-    document.getElementById('pf-ws-analyze').addEventListener('click', function (e) {
+    ownedElement('pf-ws-analyze').addEventListener('click', function (e) {
+      if (!e.isTrusted) return;
       e.stopPropagation(); toggleSubs(); _enhance('analyze');
     });
-    document.getElementById('pf-ws-rewrite').addEventListener('click', function (e) {
+    ownedElement('pf-ws-rewrite').addEventListener('click', function (e) {
+      if (!e.isTrusted) return;
       e.stopPropagation(); toggleSubs(); _enhance('rewrite');
     });
-    document.getElementById('pf-ws-templates').addEventListener('click', function (e) {
+    ownedElement('pf-ws-templates').addEventListener('click', function (e) {
+      if (!e.isTrusted) return;
       e.stopPropagation(); toggleSubs();
       chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', route: '/templates' });
     });
-    document.getElementById('pf-ws-settings').addEventListener('click', function (e) {
+    ownedElement('pf-ws-settings').addEventListener('click', function (e) {
+      if (!e.isTrusted) return;
       e.stopPropagation(); toggleSubs();
       chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', route: '/settings' });
     });
-    document.getElementById('pf-ws-panel').addEventListener('click', function (e) {
+    ownedElement('pf-ws-panel').addEventListener('click', function (e) {
+      if (!e.isTrusted) return;
       e.stopPropagation(); toggleSubs();
       if (S.panelOpen) _closePanel(); else _openPanel();
     });
 
-    document.addEventListener('click', function () { if (_expanded) toggleSubs(); }, true);
+    widget.addEventListener('focusout', function (event) {
+      if (_expanded && !widget.contains(event.relatedTarget)) toggleSubs();
+    });
   }
 
   function _updateWidgetState(s) {
-    var icon = document.getElementById('pf-wi');
-    var btn  = document.getElementById('pf-main-widget-btn');
+    var icon = ownedElement('pf-wi');
+    var btn  = ownedElement('pf-main-widget-btn');
     if (!icon || !btn) return;
     if (s === 'loading') {
       icon.style.animation = 'pfWSpin 0.75s linear infinite';
@@ -1487,10 +1475,20 @@
     }
   }
 
-  function _positionWidget(inputEl) {
-    if (!_widget) _buildWidget();
-    _widget.style.display = 'flex';
+  function positionWidget(left, top) {
+    if (!_widget) return;
+    _widget.classList.add('pf-custom-position');
+    var width = _widget.offsetWidth || 48;
+    var height = ownedElement('pf-main-widget-btn')?.offsetHeight || 48;
+    _widget.style.left = Math.max(0, Math.min(left, innerWidth - width)) + 'px';
+    _widget.style.top = Math.max(0, Math.min(top, innerHeight - height)) + 'px';
+    _widget.style.bottom = 'auto';
+    _widget.style.right = 'auto';
   }
+
+  window.addEventListener('resize', function () {
+    if (_widget?.style.left) positionWidget(parseInt(_widget.style.left, 10), parseInt(_widget.style.top, 10));
+  });
 
   // ─── Focus Listener — highlight widget when prompt is focused ────────────────
   document.addEventListener('focus', function (e) {
@@ -1498,7 +1496,7 @@
     if (!_widget) return;
     for (var i = 0; i < PLAT.inputSelectors.length; i++) {
       if (target.matches && target.matches(PLAT.inputSelectors[i])) {
-        var btn = document.getElementById('pf-main-widget-btn');
+        var btn = ownedElement('pf-main-widget-btn');
         if (btn) {
           btn.style.filter = 'brightness(1.15) saturate(1.3)';
           setTimeout(function() { if (btn) btn.style.filter = ''; }, 600);
@@ -1508,77 +1506,51 @@
     }
   }, true);
 
-  // ─── Custom Event Listener (context menu / keyboard shortcut) ─────────────
-  window.addEventListener('prompter:action', function (e) {
-    var d = (e.detail) || {};
-    var action = d.action || 'enhance';
-    var text = d.text || '';
-    if (text) setPromptText(text);
-    _enhance(action, text || undefined);
+
+  chrome.runtime.onMessage.addListener(function (message, sender, respond) {
+    if (sender.id !== chrome.runtime.id || !isSupportedPage()) return;
+    if (message?.type === 'PING_WIDGET') respond({ ready: _widget?.isConnected === true });
+    if (message?.type === 'RUN_WIDGET_ACTION') {
+      _enhance(message.action, typeof message.text === 'string' ? message.text : undefined);
+    }
   });
 
-  // ─── History API Hook for SPA Navigation ────────────────────────────────────
-  (function (history) {
-    if (!history) return;
-    var pushState = history.pushState;
-    history.pushState = function () {
-      var ret = pushState.apply(history, arguments);
-      window.dispatchEvent(new Event('pushstate'));
-      window.dispatchEvent(new Event('locationchange'));
-      return ret;
-    };
-    var replaceState = history.replaceState;
-    history.replaceState = function () {
-      var ret = replaceState.apply(history, arguments);
-      window.dispatchEvent(new Event('replacestate'));
-      window.dispatchEvent(new Event('locationchange'));
-      return ret;
-    };
-    window.addEventListener('popstate', function () {
-      window.dispatchEvent(new Event('locationchange'));
-    });
-  })(window.history);
-
-  window.addEventListener('locationchange', function () {
-    _scheduleInit();
-  });
-
-  // ─── SPA Navigation & DOM Monitoring — MutationObserver ───────────────────────
-  var _initTimer = null;
-  function _scheduleInit() {
-    clearTimeout(_initTimer);
-    _initTimer = setTimeout(function () {
-      if (!document.getElementById('pf-widget')) { _widget = null; }
-      if (!document.getElementById('pf-panel'))  { _panel = null; _enhTA = null; _diffView = null; }
+  var currentUrl;
+  function reconcilePage() {
+    if (location.href !== currentUrl) {
+      currentUrl = location.href;
+      _cancelRequest();
+      _closePanel();
+      _panel?.remove();
+      _panel = _enhTA = _diffView = null;
+      S.lastResult = S.undo = S.target = null;
+      _retry = null;
+    }
+    if (!isSupportedPage()) {
+      _widget?.remove();
+      _widget = null;
+      return;
+    }
+    if (!_widget?.isConnected && document.body) {
+      _widget = null;
       _buildWidget();
-      if (S.lastResult && !_panel) { _createPanel(); }
-    }, 200);
+    }
+    if (_panel && !_panel.isConnected) {
+      _panel = _enhTA = _diffView = null;
+      S.panelOpen = false;
+      _cancelRequest();
+    }
   }
 
-  // Observe documentElement (captures body swapping/re-render cleanly)
-  var _observerTimer = null;
-  var observer = new MutationObserver(function () {
-    if (_observerTimer) return;
-    _observerTimer = setTimeout(function () {
-      _observerTimer = null;
-      if (!document.getElementById('pf-widget')) {
-        _widget = null;
-        _scheduleInit();
-      }
-    }, 350);
-  });
-  observer.observe(document.documentElement, { childList: true, subtree: true });
-
-  // ─── Boot ──────────────────────────────────────────────────────────────────
-  function _init() {
-    _buildWidget();
-    if (S.lastResult) { _createPanel(); }
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', _init);
-  } else {
-    _init();
-  }
+  // Navigation API covers same-document SPA routing in Chromium. The observer
+  // only repairs mounts or detects URL changes, without re-scanning the DOM.
+  window.navigation?.addEventListener('currententrychange', reconcilePage);
+  window.addEventListener('popstate', reconcilePage);
+  window.addEventListener('hashchange', reconcilePage);
+  new MutationObserver(function () {
+    if (location.href !== currentUrl || (isSupportedPage() && !_widget?.isConnected) ||
+        (_panel && !_panel.isConnected)) reconcilePage();
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  reconcilePage();
 
 })();

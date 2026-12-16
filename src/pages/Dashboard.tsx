@@ -91,7 +91,7 @@ export function DashboardPage() {
               Prompt <span className="gradient-text">Enhancer</span>
             </h1>
             <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-              Transform vague prompts into precision-engineered instructions.
+              Refine a draft and review the changes before using it.
             </p>
           </div>
 
@@ -157,9 +157,9 @@ export function DashboardPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
               { step: '01', icon: '📝', label: 'Enter Prompt', desc: 'Type or paste your prompt' },
-              { step: '02', icon: '🤖', label: 'AI Analysis', desc: 'Gemini analyzes intent & quality' },
-              { step: '03', icon: '✨', label: 'Enhancement', desc: 'Applied prompt engineering' },
-              { step: '04', icon: '🚀', label: 'Use It', desc: 'Copy or inject into AI platform' },
+              { step: '02', icon: '🤖', label: 'Analysis', desc: 'Review intent and quality' },
+              { step: '03', icon: '✨', label: 'Enhancement', desc: 'Compare the suggested rewrite' },
+              { step: '04', icon: '🚀', label: 'Use It', desc: 'Copy the revised prompt' },
             ].map(({ step, icon, label, desc }) => (
               <div key={step} className="text-center p-3 rounded-2xl" style={{ background: 'var(--bg-muted)' }}>
                 <div className="text-2xl mb-2">{icon}</div>

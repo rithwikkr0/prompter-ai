@@ -1,5 +1,5 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
-import { type EnhancementResult } from '../types';
+import '../../extension/local-engine.js';
+import { EnhancementResultSchema, type EnhancementResult, type UserMemory, type UserSettings } from '../types';
 
 // Supported Providers Registry for UI
 export const PROVIDERS = [
@@ -12,9 +12,8 @@ export const PROVIDERS = [
 
 export const PROVIDER_MODELS: Record<string, { id: string; label: string }[]> = {
   gemini: [
-    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Recommended)' },
-    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
-    { id: 'gemini-1.5-flash', label: 'Gemini 1.5 Flash' }
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
   ],
   openai: [
     { id: 'gpt-4o-mini', label: 'GPT-4o Mini (Recommended)' },
@@ -22,322 +21,175 @@ export const PROVIDER_MODELS: Record<string, { id: string; label: string }[]> = 
     { id: 'gpt-3.5-turbo', label: 'GPT-3.5 Turbo' }
   ],
   anthropic: [
-    { id: 'claude-3-5-haiku-20241022', label: 'Claude 3.5 Haiku (Recommended)' },
-    { id: 'claude-3-5-sonnet-20241022', label: 'Claude 3.5 Sonnet' },
-    { id: 'claude-3-opus-20240229', label: 'Claude 3 Opus' }
+    { id: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5' },
+    { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
   ],
   groq: [
     { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B' },
     { id: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B' },
-    { id: 'mixtral-8x7b-32768', label: 'Mixtral 8x7B' }
   ],
   openrouter: [
-    { id: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+    { id: 'google/gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
     { id: 'meta-llama/llama-3.3-70b-instruct', label: 'Llama 3.3 70B' },
     { id: 'anthropic/claude-3.5-sonnet', label: 'Claude 3.5 Sonnet' },
     { id: 'openai/gpt-4o-mini', label: 'GPT-4o Mini' }
   ]
 };
 
-// Helper: check if running inside extension context
-function isExtension(): boolean {
-  return (
-    typeof chrome !== 'undefined' &&
-    typeof chrome.runtime !== 'undefined' &&
-    typeof chrome.runtime.sendMessage === 'function'
-  );
+
+const ENDPOINTS: Record<string, string> = {
+  openai: 'https://api.openai.com/v1/chat/completions',
+  groq: 'https://api.groq.com/openai/v1/chat/completions',
+  openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+};
+
+export const engineLabels: Record<string, string> = {
+  chrome: 'Chrome on-device AI',
+  rules: 'Local rules',
+  cloud: 'Cloud AI',
+};
+
+export function extensionRuntime() {
+  return typeof chrome === 'undefined' ? undefined : chrome.runtime;
 }
 
-// ─── Build the enhancement system prompt ────────────────────────────────────
-function buildPrompt(prompt: string, action: string, conversationContext: string): string {
-  const contextBlock = conversationContext
-    ? `\n\n<conversation_context>\n${conversationContext}\n</conversation_context>`
-    : '';
-
-  const actionMap: Record<string, string> = {
-    enhance: `You are an expert prompt engineer. Enhance the following prompt to make it clearer, more specific, and more effective for AI models. Maintain the original intent but improve structure, specificity, and clarity.`,
-    rewrite: `You are an expert prompt engineer. Rewrite the following prompt from a different angle, making it more creative and effective while preserving the core goal.`,
-    analyze: `You are an expert prompt engineer. Analyze the following prompt and identify its strengths, weaknesses, and specific improvements.`,
-    summarize: `You are an expert at summarization. Summarize the following content concisely and accurately.`,
-  };
-
-  const systemInstruction = actionMap[action] || actionMap.enhance;
-
-  return `${systemInstruction}${contextBlock}
-
-<original_prompt>
-${prompt}
-</original_prompt>
-
-Respond ONLY with valid JSON in this exact format (no markdown, no code blocks, just raw JSON):
-{
-  "qualityScore": <number 0-100>,
-  "intent": {
-    "category": "<coding|writing|research|analysis|creative|business|other>",
-    "confidence": <number 0-100>,
-    "label": "<human readable label>"
-  },
-  "missingContext": ["<item1>", "<item2>"],
-  "improvements": [
-    {"type": "<improvement type>", "description": "<what was improved>", "icon": "<relevant emoji>"}
-  ],
-  "enhancedPrompt": "<the improved prompt text>",
-  "explanation": "<brief explanation of changes made>",
-  "targetModel": "<model name>"
-}`;
+export function extensionRequest<T>(message: object, signal?: AbortSignal): Promise<T> {
+  const runtime = extensionRuntime();
+  if (!runtime?.sendMessage) return Promise.reject(new Error('Extension service worker is unavailable.'));
+  return new Promise((resolve, reject) => {
+    const cancel = () => reject(signal?.reason);
+    signal?.throwIfAborted();
+    signal?.addEventListener('abort', cancel, { once: true });
+    runtime.sendMessage(message, (response) => {
+      signal?.removeEventListener('abort', cancel);
+      if (runtime.lastError || !response) {
+        reject(new Error('Could not reach the extension service worker. Try again.'));
+        return;
+      }
+      resolve(response as T);
+    });
+  });
 }
 
-// ─── Parse AI response into EnhancementResult ────────────────────────────────
-function parseResponse(text: string, model: string): EnhancementResult {
-  // Strip markdown code blocks if present
-  const cleaned = text
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```\s*$/, '')
-    .trim();
+type Options = {
+  prompt: string;
+  settings: UserSettings;
+  conversationContext?: string;
+  memory?: UserMemory;
+  signal: AbortSignal;
+  skipInterview?: boolean;
+  requestId: string;
+};
 
-  try {
-    const parsed = JSON.parse(cleaned);
-    return {
-      qualityScore: parsed.qualityScore ?? 70,
-      intent: parsed.intent ?? { category: 'other', confidence: 80, label: 'General' },
-      missingContext: parsed.missingContext ?? [],
-      improvements: parsed.improvements ?? [],
-      enhancedPrompt: parsed.enhancedPrompt ?? text,
-      explanation: parsed.explanation ?? 'Prompt enhanced.',
-      targetModel: parsed.targetModel ?? model,
-    };
-  } catch {
-    // Fallback: the model returned plain text, wrap it
-    return {
-      qualityScore: 75,
-      intent: { category: 'other', confidence: 80, label: 'General' },
-      missingContext: [],
-      improvements: [{ type: 'Enhanced', description: 'Prompt restructured for clarity', icon: '✨' }],
-      enhancedPrompt: text,
-      explanation: 'Prompt enhanced by AI.',
-      targetModel: model,
-    };
-  }
-}
-
-// ─── Direct Gemini API call (web mode) ──────────────────────────────────────
-async function callGemini(
-  prompt: string,
-  apiKey: string,
-  model: string,
-  action: string,
-  conversationContext: string
-): Promise<EnhancementResult> {
-  const genAI = new GoogleGenerativeAI(apiKey);
-  const genModel = genAI.getGenerativeModel({ model: model || 'gemini-2.5-flash' });
-  const fullPrompt = buildPrompt(prompt, action, conversationContext);
-  const result = await genModel.generateContent(fullPrompt);
-  const text = result.response.text();
-  return parseResponse(text, model);
-}
-
-// ─── Direct OpenAI-compatible API call (OpenAI / Groq / OpenRouter) ─────────
-async function callOpenAICompat(
-  prompt: string,
-  apiKey: string,
-  model: string,
-  action: string,
-  conversationContext: string,
-  provider: string
-): Promise<EnhancementResult> {
-  const endpoints: Record<string, string> = {
-    openai: 'https://api.openai.com/v1/chat/completions',
-    groq: 'https://api.groq.com/openai/v1/chat/completions',
-    openrouter: 'https://openrouter.ai/api/v1/chat/completions',
-  };
-
-  const url = endpoints[provider];
-  if (!url) throw new Error(`Unknown provider: ${provider}`);
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'Authorization': `Bearer ${apiKey}`,
-  };
-
-  // OpenRouter requires these headers
-  if (provider === 'openrouter') {
-    headers['HTTP-Referer'] = window.location.origin;
-    headers['X-Title'] = 'Prompter AI';
+async function callCloud(
+  provider: string, apiKey: string, model: string, system: string, input: string, signal: AbortSignal,
+) {
+  if (provider === 'gemini') {
+    if (!/^[a-z0-9._-]+$/i.test(model)) throw new Error('Invalid Gemini model ID.');
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      signal,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: input }] }],
+        generationConfig: { responseMimeType: 'application/json' },
+      }),
+    });
+    if (!response.ok) throw new Error('Gemini returned HTTP ' + response.status + '.');
+    const data = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+    return data.candidates?.[0]?.content?.parts?.map(({ text }) => text || '').join('') || '';
   }
 
-  const fullPrompt = buildPrompt(prompt, action, conversationContext);
-
-  const response = await fetch(url, {
+  const endpoint = ENDPOINTS[provider];
+  if (!endpoint) throw new Error('This provider requires the installed extension.');
+  const response = await fetch(endpoint, {
     method: 'POST',
-    headers,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
+    signal,
     body: JSON.stringify({
-      model: model || (provider === 'openai' ? 'gpt-4o-mini' : 'llama-3.3-70b-versatile'),
-      messages: [{ role: 'user', content: fullPrompt }],
-      temperature: 0.7,
+      model,
+      messages: [{ role: 'system', content: system }, { role: 'user', content: input }],
       max_tokens: 2048,
     }),
   });
+  if (!response.ok) throw new Error('The selected provider returned HTTP ' + response.status + '.');
+  const data = await response.json() as { choices?: { message?: { content?: string } }[] };
+  return data.choices?.[0]?.message?.content || '';
+}
 
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    const msg = (err as { error?: { message?: string } }).error?.message || `HTTP ${response.status}`;
-    throw new Error(`${provider} API error: ${msg}`);
-  }
-
-  const data = await response.json() as {
-    choices: { message: { content: string } }[];
+export async function enhancePrompt(options: Options): Promise<EnhancementResult> {
+  const { prompt, settings, conversationContext, memory, signal, skipInterview, requestId } = options;
+  const local = {
+    prompt, conversationContext, memory, signal, skipInterview,
+    enhancementStyle: settings.enhancementStyle,
+    language: settings.language,
+    targetProfile: settings.targetProfile,
   };
-  const text = data.choices?.[0]?.message?.content ?? '';
-  return parseResponse(text, model);
-}
-
-// ─── Multi-Provider Enhance Prompt ──────────────────────────────────────────
-export async function enhancePrompt(
-  prompt: string,
-  apiKey: string,
-  model = '',
-  provider = 'gemini',
-  conversationContext = '',
-  action = 'enhance'
-): Promise<EnhancementResult> {
-  if (!prompt.trim()) throw new Error('Please enter a prompt to enhance.');
-
-  // If in extension context, delegate to background script (bypasses CORS)
-  if (isExtension()) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const ext = (globalThis as any).chrome;
-    return new Promise((resolve, reject) => {
-      const keepAliveInterval = setInterval(() => {
-        ext.runtime.sendMessage({ type: 'KEEPALIVE' }, () => {
-          if (ext.runtime?.lastError) { /* ignore */ }
-        });
-      }, 10000);
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ext.runtime.sendMessage(
-        { type: 'GET_ENHANCEMENT', prompt, apiKey, model, provider, conversationContext, action },
-        (response: any) => {
-          clearInterval(keepAliveInterval);
-          const runtimeErr = ext.runtime.lastError;
-          if (runtimeErr) { reject(new Error(runtimeErr.message)); return; }
-          if (!response) { reject(new Error('No response from background service worker.')); return; }
-          if (!response.success) { reject(new Error(response.error || 'Enhancement failed.')); return; }
-          resolve(response.result as EnhancementResult);
-        }
+  const runtime = extensionRuntime();
+  if (runtime?.sendMessage) {
+    const cancelWorker = () => runtime.sendMessage({ type: 'CANCEL_ENHANCEMENT', requestId }, () => { void runtime.lastError; });
+    signal.addEventListener('abort', cancelWorker, { once: true });
+    try {
+      const response = await extensionRequest<{ success: boolean; result?: unknown; error?: string }>(
+        { type: 'GET_ENHANCEMENT', prompt, conversationContext, skipInterview, requestId },
+        signal,
       );
-    });
+      if (!response.success) throw new Error(response.error || 'Enhancement failed. Try again.');
+      return EnhancementResultSchema.parse(response.result);
+    } finally {
+      signal.removeEventListener('abort', cancelWorker);
+    }
   }
 
-  // ── Web app mode: make real direct API calls ──────────────────────────────
-  if (!apiKey) {
-    throw new Error('No API key configured. Go to Settings → AI Providers to add your API key.');
+  if (settings.inferenceMode !== 'cloud') {
+    const mode = settings.inferenceMode === 'rules' ? 'rules' : 'auto';
+    return globalThis.PrompterLocalEngine.enhance({ ...local, mode });
   }
-
-  if (provider === 'anthropic') {
-    throw new Error(
-      'Anthropic Claude cannot be called directly from the browser due to CORS restrictions. ' +
-      'Please switch to OpenRouter (which supports Claude) in Settings → AI Providers.'
-    );
+  const { system, input } = globalThis.PrompterLocalEngine.buildCloudInput(local);
+  const configuredKey = settings.providerKeys[settings.provider];
+  if ([input, prompt, conversationContext || ''].some((value) =>
+    globalThis.PrompterLocalEngine.containsSensitiveData(value) || (configuredKey && value.includes(configuredKey)),
+  )) {
+    const fallback = globalThis.PrompterLocalEngine.ruleBasedEnhancement(local);
+    return { ...fallback, engineNotice: 'Possible sensitive data detected. Used local rules.' };
   }
-
-  if (provider === 'gemini') {
-    return callGemini(prompt, apiKey, model, action, conversationContext);
+  const provider = settings.provider;
+  const key = configuredKey;
+  const model = settings.providerModels[provider] || PROVIDER_MODELS[provider]?.[0]?.id || '';
+  if (!key) {
+    const result = await globalThis.PrompterLocalEngine.enhance(local);
+    return { ...result, engineNotice: 'Add a key for the selected cloud provider to use it.' };
   }
-
-  return callOpenAICompat(prompt, apiKey, model, action, conversationContext, provider);
+  try {
+    const raw = await callCloud(provider, key, model, system, input, signal);
+    const fallback = globalThis.PrompterLocalEngine.ruleBasedEnhancement(local);
+    return { ...globalThis.PrompterLocalEngine.normalizeResult(raw, fallback), engine: 'cloud', targetModel: model };
+  } catch {
+    signal.throwIfAborted();
+    const result = await globalThis.PrompterLocalEngine.enhance(local);
+    return { ...result, engineNotice: 'The cloud request failed. Check your provider settings or try again.' };
+  }
 }
 
-// ─── Multi-Provider Connection Test ─────────────────────────────────────────
 export async function testApiKey(
   apiKey: string,
   preferredModel = '',
-  provider = 'gemini'
+  provider = 'gemini',
 ): Promise<{ valid: boolean; model?: string; error?: string }> {
-  if (!apiKey) return { valid: false, error: 'API key is required.' };
-
-  // Extension context: delegate to background
-  if (isExtension()) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const ext = (globalThis as any).chrome;
-    return new Promise((resolve) => {
-      const keepAliveInterval = setInterval(() => {
-        ext.runtime.sendMessage({ type: 'KEEPALIVE' }, () => {
-          if (ext.runtime?.lastError) { /* ignore */ }
-        });
-      }, 10000);
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ext.runtime.sendMessage(
-        { type: 'TEST_PROVIDER_CONNECTION', provider, apiKey, model: preferredModel },
-        (response: any) => {
-          clearInterval(keepAliveInterval);
-          const runtimeErr = ext.runtime.lastError;
-          if (runtimeErr) { resolve({ valid: false, error: runtimeErr.message }); return; }
-          if (!response) { resolve({ valid: false, error: 'No response from background connection tester.' }); return; }
-          resolve({ valid: response.valid, model: preferredModel || 'default', error: response.error });
-        }
-      );
-    });
-  }
-
-  // ── Web app mode: real validation calls ──────────────────────────────────
+  if (!apiKey.trim()) return { valid: false, error: 'Enter an API key to test.' };
+  const model = preferredModel || PROVIDER_MODELS[provider]?.[0]?.id || '';
+  const signal = AbortSignal.timeout(25000);
   try {
-    if (provider === 'anthropic') {
-      return {
-        valid: false,
-        error:
-          'Anthropic Claude is not supported in the web app due to browser CORS restrictions. ' +
-          'Use OpenRouter instead — it supports Claude models with CORS enabled.',
-      };
+    if (extensionRuntime()?.sendMessage) {
+      const response = await extensionRequest<{ success: boolean; error?: string }>(
+        { type: 'TEST_PROVIDER_CONNECTION', provider, apiKey, model }, signal,
+      );
+      return { valid: response.success, error: response.error, model };
     }
-
-    if (provider === 'gemini') {
-      const model = preferredModel || 'gemini-2.5-flash';
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const genModel = genAI.getGenerativeModel({ model });
-      await genModel.generateContent('Say "ok" in one word.');
-      return { valid: true, model };
-    }
-
-    // OpenAI / Groq / OpenRouter — test with a minimal models list call or tiny completion
-    const endpoints: Record<string, string> = {
-      openai: 'https://api.openai.com/v1/chat/completions',
-      groq: 'https://api.groq.com/openai/v1/chat/completions',
-      openrouter: 'https://openrouter.ai/api/v1/chat/completions',
-    };
-
-    const url = endpoints[provider];
-    if (!url) return { valid: false, error: `Unknown provider: ${provider}` };
-
-    const model = preferredModel || (provider === 'openai' ? 'gpt-4o-mini' : 'llama-3.1-8b-instant');
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    };
-    if (provider === 'openrouter') {
-      headers['HTTP-Referer'] = window.location.origin;
-      headers['X-Title'] = 'Prompter AI';
-    }
-
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        messages: [{ role: 'user', content: 'Say "ok".' }],
-        max_tokens: 5,
-      }),
-    });
-
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({}));
-      const msg = (err as { error?: { message?: string } }).error?.message || `HTTP ${resp.status}`;
-      return { valid: false, error: msg };
-    }
-
+    await callCloud(provider, apiKey, model, 'Return the requested JSON.', '{"message":"ok"}', signal);
     return { valid: true, model };
-  } catch (e) {
-    return { valid: false, error: (e as Error).message };
+  } catch (error) {
+    return { valid: false, error: error instanceof Error ? error.message : 'Connection failed.' };
   }
 }

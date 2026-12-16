@@ -1,9 +1,10 @@
 import { motion } from 'framer-motion';
 import { Zap, ExternalLink, Globe, Star, Code2, Sparkles, Shield, Cpu } from 'lucide-react';
+import { version } from '../../package.json';
 
 const FEATURES = [
-  { icon: Sparkles, title: 'AI-Powered Enhancement', desc: 'Powered by Google Gemini 2.5 Flash, the most capable AI for prompt engineering.' },
-  { icon: Shield, title: 'Privacy First', desc: 'Your API key and prompts stay on your device. We never see your data.' },
+  { icon: Sparkles, title: 'Prompt Enhancement', desc: 'Uses Chrome on-device AI when available, with local rules and optional cloud providers.' },
+  { icon: Shield, title: 'Privacy First', desc: 'Default processing stays on the device. Cloud mode sends the prompt and chosen context to your selected provider.' },
   { icon: Cpu, title: 'Structured Analysis', desc: 'Intelligent intent detection, quality scoring, and improvement explanations.' },
   { icon: Code2, title: 'Open Standards', desc: 'Built with React, TypeScript, and modern web APIs. Extensible architecture.' },
 ];
@@ -40,11 +41,10 @@ export function AboutPage() {
           <span className="gradient-text">Prompter AI</span>
         </h1>
         <p className="text-sm font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
-          Version 2.1.0 · Google Builder Series 2026
+          Version {version} · Rithwik K R
         </p>
         <p className="text-sm leading-relaxed max-w-md mx-auto" style={{ color: 'var(--text-secondary)' }}>
-          The world's most intelligent prompt engineering assistant. Transform vague AI prompts
-          into precision-crafted instructions that consistently get better results.
+          Refine prompts, compare the changes, and bring the revised draft back into your AI chat.
         </p>
         <div className="flex items-center justify-center gap-3 mt-5">
           <a
@@ -56,12 +56,12 @@ export function AboutPage() {
             <ExternalLink size={15} /> View Source
           </a>
           <a
-            href="https://aistudio.google.com"
+            href="https://rithwikkr0.github.io/prompter-ai/"
             target="_blank"
             rel="noreferrer"
             className="btn-primary text-sm"
           >
-            <Globe size={15} /> Get API Key
+            <Globe size={15} /> Project website
           </a>
         </div>
       </motion.div>

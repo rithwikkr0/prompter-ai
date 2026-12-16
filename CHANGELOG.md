@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-16
+
+### Added
+- No-key enhancement using the Chrome Prompt API where supported, with an offline rules fallback and optional cloud providers.
+- Public download and installation site with an interactive rules demo and clear engine labels.
+- Production ZIP packaging, automated verification and GitHub Pages deployment.
+
+### Changed
+- Clarifications focus on missing information that materially changes a task.
+- Browser integration guards against replacing edited drafts and carrying results between chats.
+- Provider settings and processing choices describe where prompt data goes.
+
 ## [2.0.0] - 2026-07-07
 
 ### Added

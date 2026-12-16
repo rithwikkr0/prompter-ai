@@ -1,74 +1,23 @@
----
-layout: default
-title: Technical Architecture
----
+# Architecture
 
-# Technical Architecture 🏗️
+The Chromium extension uses Manifest V3. The content script integrates the floating widget with supported chat editors. The background service worker handles extension messages and cloud requests. The React UI provides settings and a standalone editor and uses the same local enhancement logic. The release bundles static frontend files with the extension runtime.
 
-This document describes the design, data flows, and security model of **Prompter AI v2.0**.
-
----
-
-## Component Layout
-
-```
-                  +-----------------------------------------+
-                  |               CHROME TABS               |
-                  |  (Gemini, ChatGPT, Claude, Grok, etc.)  |
-                  +--------------------+--------------------+
-                                       |
-                   Content Script      | [Injected Widget & Panel]
-                   (content.js)        v
-                  +-----------------------------------------+
-                  |  - Floating Widget: Coordinates, drag   |
-                  |  - Panel DOM & Style overlays           |
-                  |  - Smart Interview: Scoring, question   |
-                  |    options selection                    |
-                  |  - DOM Context: Attachment extraction   |
-                  +--------------------+--------------------+
-                                       |
-                     Chrome Messages   | [onMessage Channel]
-                     (Local IPC)       v
-                  +-----------------------------------------+
-                  |  BACKGROUND SERVICE WORKER (background) |
-                  |  - Fetch handlers & API routing         |
-                  |  - Score evaluation logic               |
-                  |  - History & Analytics storage dispatch |
-                  +--------------------+--------------------+
-                                       |
-                   Direct HTTPS        | [No proxy server]
-                   (CORS Bypass)       v
-                  +-----------------------------------------+
-                  |          AI API ENDPOINTS               |
-                  |  (Gemini API, OpenAI API, Groq, etc.)   |
-                  +-----------------------------------------+
+```mermaid
+flowchart LR
+    Widget["Content script widget"] --> Worker["Extension service worker"]
+    Panel["Prompter AI panel"] --> Worker
+    Panel --> Storage["Local preferences and history"]
+    Worker --> Nano["Chrome Prompt API"]
+    Worker --> Rules["Offline rules"]
+    Worker --> Cloud["Optional cloud provider"]
 ```
 
----
+Webpage text is untrusted context. Context selection happens before inference and keeps the requested draft distinct from extracted chat content. Results are text for the user to review. The extension does not submit chat messages on the user’s behalf.
 
-## Code Breakdown
+## Evaluated integration options
 
-### 1. Injected Script (`extension/content.js`)
-- Runs in the page context of supported hostnames.
-- Handles mouse drag coordinate tracking, panel Slide-In toggle, and prompt textarea replacement.
-- Utilizes `MutationObserver` on `document.documentElement` to prevent detaching under Single Page Application (SPA) DOM swaps.
+Chrome documents a public [Prompt API for extensions](https://developer.chrome.com/docs/extensions/ai), so this is the preferred no-key generative engine. Chrome’s [Side Panel API](https://developer.chrome.com/docs/extensions/reference/api/sidePanel) controls extension-owned panels. The released extension uses that API for its own UI. A public API for sending and reading requests through Chrome’s Gemini sidebar was not identified.
 
-### 2. Service Worker (`extension/background.js`)
-- Bypasses Cross-Origin Resource Sharing (CORS) limits to send direct provider fetch requests.
-- Contains the completeness scoring engine.
-- Manages badges and system-wide hotkeys.
+OpenAI’s [Conversations API](https://developers.openai.com/api/reference/resources/conversations) and Gemini’s [Interactions API](https://ai.google.dev/gemini-api/docs/interactions) provide authenticated API-side state. Those state identifiers are separate from chat IDs in ChatGPT or Gemini’s consumer websites. Prompter AI does not use consumer browser sessions as API credentials. The extension applies selected context per request and does not require persistent provider-side conversation state.
 
-### 3. User Interface React Component App (`src/`)
-- Renders the dashboard, favorites list, analytics charts, templates, settings configuration, and onboarding wizard.
-- Built using Vite, React 19, Framer Motion, and Lucide React.
-- Compiles into a single modular JS bundle that loads directly inside Chrome Side Panel popup views.
-
----
-
-## Data Schema (`chrome.storage.local`)
-
-- **Settings**: `prompter_settings` contains provider selections, API keys, models, language, and theme choices.
-- **History**: `prompter_history` contains a list of previous original prompts, enhanced prompts, and quality analysis statistics.
-- **Analytics**: `prompter_analytics` logs metrics event entries (date, platform, provider, qualityScore, interviewUsed, improved).
-- **Interview Preferences**: `prompter_interview_prefs` remembers question choices per intent category.
-- **Widget Positions**: `prompter_widget_positions` matches hostname keys with coordinate pairs `{ top, left }`.
+A separately downloaded model would require a redistribution-license review, measured browser resource use, model storage and cancellation UX, and Chrome Web Store policy review for any bundled runtime. For example, the Apache-2.0 [SmolLM2-360M-Instruct ONNX weights](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct/tree/main/onnx) include a roughly 388 MB quantized artifact, before runtime and tokenizer files. This release uses browser-managed Gemini Nano and the rules fallback. The standalone candidate has no project-specific latency, memory or enhancement-quality measurements.

@@ -1,77 +1,14 @@
-# Privacy Policy — Prompter AI
+# Prompter AI privacy policy
 
-**Last Updated:** July 2026  
-**Version:** 2.0.0
+Updated December 2026 for version 2.3.0.
 
----
+Prompter AI is a Chromium browser extension by Rithwik K R. The default enhancement paths use Chrome’s on-device model or local rules and have no Prompter AI processing server. Chrome manages the model download. The public website is hosted on GitHub Pages, and the rule-based demo processes its text in the browser.
 
-## Overview
+## Data in the extension
 
-Prompter AI is a Chrome Extension that enhances prompts directly inside AI platforms (Google Gemini, ChatGPT, Claude, Perplexity, Microsoft Copilot, and Grok). We are committed to protecting your privacy. This policy explains what data we collect, how we use it, and your rights.
+- Browser-local storage holds settings, optional provider keys, favorites, prompt history and preferences. An enhanced draft and its original text may appear in local history.
+- On a supported chat site, Prompter AI reads your draft and, when you choose a conversation context mode, the selected current-chat content the integration can access. It does not submit the resulting prompt to the chat.
+- When you choose a cloud provider, the extension uses your configured credential and sends request data to that provider’s API. The request can include prompt text, clarification answers, preferences and the context you selected. The provider’s published policies govern its own processing and retention.
+- Extension preferences and history can be cleared in the application where supported, or removed by clearing its extension storage or uninstalling. Exported data remains in any files you saved.
 
----
-
-## Data We Collect
-
-### API Keys
-- Your AI provider API keys (Gemini, OpenAI, Anthropic, Groq, OpenRouter) are stored **locally** in your browser using Chrome's `storage.local` API.
-- API keys are **never** transmitted to our servers or any third party other than the AI provider you explicitly configured.
-
-### Enhancement History & Analytics
-- When you enhance a prompt, records of your queries, quality scores, and provider choices are saved **locally** in `chrome.storage.local`.
-- This analytics data is used only to show your metrics dashboard in the Analytics tab.
-- None of this data is sent to external servers.
-
-### Templates
-- Custom templates you create are stored **locally** in `chrome.storage.local`.
-
----
-
-## Data We Do NOT Collect
-
-- We do **not** collect personal identification information.
-- We do **not** transmit any data to Prompter AI servers (there are no Prompter AI servers).
-- We do **not** track browsing history.
-- We do **not** store conversation content permanently. Conversation context is read momentarily to enhance prompts and discarded immediately after.
-- We do **not** use advertising or analytics SDKs.
-
----
-
-## Third-Party Services
-
-When you click "Enhance Prompt," the content of your prompt (and optionally your visible conversation context) is sent **directly from your browser** to the AI provider you configured (e.g., Google Gemini API, OpenAI API). This request is subject to that provider's own privacy policy.
-
-- [Google Gemini Privacy Policy](https://policies.google.com/privacy)
-- [OpenAI Privacy Policy](https://openai.com/privacy)
-- [Anthropic Privacy Policy](https://www.anthropic.com/privacy)
-- [Groq Privacy Policy](https://groq.com/privacy-policy/)
-- [OpenRouter Privacy Policy](https://openrouter.ai/privacy)
-
----
-
-## Permissions Explained
-
-| Permission | Why It's Needed |
-|---|---|
-| `storage` | Store API keys, history, templates, and settings locally |
-| `activeTab` | Detect the current AI platform to show the floating widget |
-| `scripting` | Inject the floating widget and read/write to prompt inputs |
-| `contextMenus` | Add "Enhance Prompt" to right-click menus |
-| `clipboardWrite` | Copy enhanced prompts to clipboard |
-| `sidePanel` | Open the Prompter AI side panel when clicking the extension icon |
-| `tabs` | Open settings and onboarding pages |
-
----
-
-## Data Retention
-
-All data is stored locally in Chrome's extension storage. You can delete all data at any time:
-1. Open Prompter AI Settings
-2. Scroll to the bottom and click **"Clear All Data"**
-3. Or go to `chrome://extensions`, find Prompter AI, and click **"Clear data"**
-
----
-
-## Contact
-
-For privacy questions, contact: [GitHub Issues](https://github.com/rithwikkr0/prompter-ai/issues)
+Send security or privacy concerns through the project’s [security reporting instructions](SECURITY.md). Keep credentials, prompts and private conversation details out of public issue reports.

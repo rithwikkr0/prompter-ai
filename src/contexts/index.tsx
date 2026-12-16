@@ -1,6 +1,8 @@
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import type { UserSettings, EnhancementResult, AppState } from '../types';
-import { storage } from '../storage';
+import { DEFAULT_SETTINGS, storage } from '../storage';
+import { enhancePrompt } from '../ai/gemini';
+import { nanoid } from '../utils/nanoid';
 
 // ─── Settings Context ──────────────────────────────────────────────────────────
 interface SettingsContextValue {
@@ -9,57 +11,33 @@ interface SettingsContextValue {
   isLoaded: boolean;
 }
 
-const defaultSettings: UserSettings = {
-  apiKey: '',
-  theme: 'system',
-  preferredModel: 'gemini-2.5-flash',
-  autoEnhance: false,
-  language: 'en',
-  keyboardShortcut: 'Ctrl+Shift+E',
-  provider: 'gemini',
-  targetProfile: 'gemini',
-  developerMode: false,
-  safetyChecksEnabled: true,
-  contextMode: 'full_conversation',
-  providerKeys: {
-    gemini: '',
-    openrouter: '',
-    groq: '',
-    openai: '',
-    anthropic: '',
-  },
-  providerModels: {
-    gemini: 'gemini-2.5-flash',
-    openrouter: 'google/gemini-2.5-flash',
-    groq: 'llama-3.3-70b-versatile',
-    openai: 'gpt-4o-mini',
-    anthropic: 'claude-3-5-haiku-20241022',
-  },
-};
-
-
 const SettingsContext = createContext<SettingsContextValue>({
-  settings: defaultSettings,
+  settings: DEFAULT_SETTINGS,
   updateSettings: async () => {},
   isLoaded: false,
 });
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
-  const [settings, setSettings] = useState<UserSettings>(defaultSettings);
+  const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const settingsRef = useRef(DEFAULT_SETTINGS);
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     storage.getSettings().then((s) => {
+      settingsRef.current = s;
       setSettings(s);
+      setIsLoaded(true);
+    }, () => {
       setIsLoaded(true);
     });
   }, []);
 
   const updateSettings = useCallback(async (partial: Partial<UserSettings>) => {
-    const updated = { ...settings, ...partial };
+    const updated = { ...settingsRef.current, ...partial };
+    settingsRef.current = updated;
     setSettings(updated);
     await storage.saveSettings(updated);
-  }, [settings]);
+  }, []);
 
   return (
     <SettingsContext.Provider value={{ settings, updateSettings, isLoaded }}>
@@ -74,7 +52,8 @@ export const useSettings = () => useContext(SettingsContext);
 interface EnhancementContextValue {
   state: AppState;
   setPrompt: (prompt: string) => void;
-  enhance: () => Promise<void>;
+  enhance: (options?: { prompt?: string; skipInterview?: boolean }) => Promise<void>;
+  cancelEnhancement: () => void;
   clearResult: () => void;
   loadResult: (result: EnhancementResult, prompt: string) => void;
 }
@@ -83,12 +62,14 @@ const EnhancementContext = createContext<EnhancementContextValue>({
   state: { status: 'idle', currentPrompt: '', result: null, error: null },
   setPrompt: () => {},
   enhance: async () => {},
+  cancelEnhancement: () => {},
   clearResult: () => {},
   loadResult: () => {},
 });
 
 export function EnhancementProvider({ children }: { children: ReactNode }) {
   const { settings } = useSettings();
+  const active = useRef<AbortController | null>(null);
   const [state, setState] = useState<AppState>({
     status: 'idle',
     currentPrompt: '',
@@ -97,31 +78,27 @@ export function EnhancementProvider({ children }: { children: ReactNode }) {
   });
 
   const setPrompt = useCallback((prompt: string) => {
-    setState((prev) => ({ ...prev, currentPrompt: prompt }));
+    active.current?.abort();
+    setState({ status: 'idle', currentPrompt: prompt, result: null, error: null });
   }, []);
 
-  const enhance = useCallback(async () => {
-    if (!state.currentPrompt.trim()) return;
-
-    setState((prev) => ({ ...prev, status: 'loading', error: null, result: null }));
+  const enhance = useCallback(async (options?: { prompt?: string; skipInterview?: boolean }) => {
+    const prompt = options?.prompt ?? state.currentPrompt;
+    if (!prompt.trim()) return;
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(35000)]);
+    setState((previous) => ({ ...previous, status: 'loading', error: null, result: null }));
     try {
-      const { enhancePrompt } = await import('../ai/gemini');
-      const provider = settings.provider || 'gemini';
-      const apiKey = ((settings.providerKeys && settings.providerKeys[provider]) || settings.apiKey || '') as string;
-      const model = ((settings.providerModels && settings.providerModels[provider]) || settings.preferredModel || '') as string;
-
-
-      const result = await enhancePrompt(
-        state.currentPrompt,
-        apiKey,
-        model,
-        provider,
-      );
+      const memory = settings.useMemory ? await storage.getSavedMemory() : undefined;
+      const result = await enhancePrompt({
+        prompt, settings, memory, signal, requestId: crypto.randomUUID(), skipInterview: options?.skipInterview,
+      });
+      signal.throwIfAborted();
       setState((prev) => ({ ...prev, status: 'success', result }));
 
-
-      // Auto-save to history
-      const { nanoid } = await import('../utils/nanoid');
+      if (result.interviewQuestions?.length) return;
       const entry = {
         id: nanoid(),
         originalPrompt: state.currentPrompt,
@@ -131,26 +108,36 @@ export function EnhancementProvider({ children }: { children: ReactNode }) {
         tags: [result.intent.category],
         isFavorite: false,
       };
-      await storage.addHistoryEntry(entry);
+      await storage.addHistoryEntry(entry).catch(() => {});
     } catch (e) {
+      if (controller.signal.aborted) return;
       setState((prev) => ({
         ...prev,
         status: 'error',
-        error: (e as Error).message,
+        error: signal.aborted ? 'Enhancement timed out. Your draft is ready to retry.' : (e as Error).message,
       }));
+    } finally {
+      if (active.current === controller) active.current = null;
     }
-  }, [state.currentPrompt, settings.apiKey, settings.preferredModel, settings.provider, settings.providerKeys, settings.providerModels]);
+  }, [state.currentPrompt, settings]);
+
+  const cancelEnhancement = useCallback(() => {
+    active.current?.abort();
+    setState((prev) => ({ ...prev, status: 'idle', result: null, error: null }));
+  }, []);
 
   const clearResult = useCallback(() => {
+    active.current?.abort();
     setState({ status: 'idle', currentPrompt: '', result: null, error: null });
   }, []);
 
   const loadResult = useCallback((result: EnhancementResult, prompt: string) => {
+    active.current?.abort();
     setState({ status: 'success', currentPrompt: prompt, result, error: null });
   }, []);
 
   return (
-    <EnhancementContext.Provider value={{ state, setPrompt, enhance, clearResult, loadResult }}>
+    <EnhancementContext.Provider value={{ state, setPrompt, enhance, cancelEnhancement, clearResult, loadResult }}>
       {children}
     </EnhancementContext.Provider>
   );

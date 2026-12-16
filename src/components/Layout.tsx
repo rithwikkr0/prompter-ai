@@ -9,6 +9,7 @@ import { useState, useEffect } from 'react';
 import { useSettings } from '../contexts';
 import { storage } from '../storage';
 import { SearchModal } from './SearchModal';
+import { version } from '../../package.json';
 
 const NAV = [
   { to: '/', icon: Sparkles, label: 'Dashboard', exact: true },
@@ -105,7 +106,7 @@ export function Layout() {
               className="overflow-hidden"
             >
               <span className="font-bold text-base gradient-text whitespace-nowrap">Prompter</span>
-              <span className="text-xs block whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>AI v2.0</span>
+              <span className="text-xs block whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>AI v{version}</span>
             </motion.div>
           )}
         </AnimatePresence>
