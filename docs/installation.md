@@ -20,3 +20,9 @@ To remove Prompter AI, export any history or presets you want to keep, then choo
 - For a missing widget, refresh the chat and check extension site access. Layout changes can affect the widget or context capture. The extension toolbar still opens the independent editor.
 - For unavailable on-device AI, check [Chrome’s environment and storage requirements](https://developer.chrome.com/docs/ai/get-started), use the local rules engine or configure an optional provider.
 - Include the release version, browser version and affected site when [reporting a bug](https://github.com/rithwikkr0/prompter-ai/issues). Remove private prompts, chat data and API keys from the report.
+
+## Optional dedicated enhancement chats
+
+In the Dashboard, expand **Use a dedicated enhancement chat**. Select ChatGPT, Gemini, or Claude and save the private conversation URL for that provider. Type a draft, select **Copy enhancement request**, then open the saved chat. Paste, review and send the request yourself. Copy the reply back into Prompter AI if you want to refine it further.
+
+Conversation links are stored locally. Opening a saved link sends no draft text. The provider's account and usage limits apply when you submit a request.

@@ -134,6 +134,7 @@ export const UserSettingsSchema = z.object({
   inferenceMode: z.enum(['auto', 'rules', 'cloud']).default('auto'),
   enhancementStyle: z.enum(['concise', 'balanced', 'detailed']).default('balanced'),
   useMemory: z.boolean().default(false),
+  enhancementChats: z.record(z.string(), z.string()).default({}),
   onboardingDone: z.boolean().default(false),
   targetProfile: z.string().default('gemini'),
   developerMode: z.boolean().default(false),

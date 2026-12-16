@@ -178,6 +178,25 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await app.getByRole('button', { name: /open dashboard/i }).click();
     await app.locator('textarea').first().waitFor();
     const saved = await worker.evaluate(async () => (await chrome.storage.local.get('prompter_settings')).prompter_settings);
+    await app.getByText('Use a dedicated enhancement chat').click();
+    const conversation = app.getByRole('textbox', { name: 'Conversation URL' });
+    await conversation.fill('https://chatgpt.com.example.com/c/wrong');
+    await app.getByRole('button', { name: 'Save conversation' }).click();
+    await app.getByText('Paste a private ChatGPT conversation URL.').waitFor();
+    await conversation.fill('https://chatgpt.com/c/prompter-test?tracking=123');
+    await app.getByRole('button', { name: 'Save conversation' }).click();
+    assert.equal(await app.getByRole('link', { name: 'Open enhancement chat' }).getAttribute('href'),
+      'https://chatgpt.com/c/prompter-test');
+    await app.getByRole('combobox', { name: 'Provider' }).selectOption('Gemini');
+    assert.equal(await conversation.inputValue(), '');
+    await conversation.fill('https://gemini.google.com/app/test');
+    await app.getByRole('button', { name: 'Save conversation' }).click();
+    await app.getByRole('combobox', { name: 'Provider' }).selectOption('ChatGPT');
+    assert.equal(await conversation.inputValue(), 'https://chatgpt.com/c/prompter-test');
+    await app.getByRole('textbox', { name: 'Your prompt' }).fill('Explain sorting with a short example.');
+    await app.getByRole('button', { name: 'Copy enhancement request' }).click();
+    await app.getByText('Request copied. Paste it into the saved chat and review it before sending.').waitFor();
+    await app.getByText('Use a dedicated enhancement chat').click();
     assert.ok(!saved?.apiKey);
     assert.ok(Object.values(saved?.providerKeys ?? {}).every((key) => !key));
     await app.getByRole('textbox', { name: 'Your prompt' }).fill(original);
