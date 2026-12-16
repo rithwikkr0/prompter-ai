@@ -2,7 +2,7 @@
 
 Prompter AI improves drafts before you send them to an AI assistant. The Chromium extension offers a floating widget, a side panel with prompt analysis and an optional clarification interview. The default mode requires no API key.
 
-[Website and demo](https://rithwikkr0.github.io/prompter-ai/) · [Download v2.3.0 ZIP](https://github.com/rithwikkr0/prompter-ai/releases/download/v2.3.0/Prompter-AI-v2.3.0.zip) · [Report an issue](https://github.com/rithwikkr0/prompter-ai/issues)
+[Website and demo](https://rithwikkr0.github.io/prompter-ai/) · [Download v2.4.0 ZIP](https://github.com/rithwikkr0/prompter-ai/releases/download/v2.4.0/Prompter-AI-v2.4.0.zip) · [Report an issue](https://github.com/rithwikkr0/prompter-ai/issues)
 
 ## Install the extension
 
@@ -41,4 +41,4 @@ Run `npm run dev` for the React development app, `npm run build` for the unpacke
 
 Created by Rithwik K R. Early versions were developed for Google Builder Series 2026. Prompter AI is distributed under the [MIT License](LICENSE).
 
-The 2.4.0 candidate adds local Capsules for continuing work in another conversation.
+Version 2.4.0 adds local Capsules for continuing work in another conversation.

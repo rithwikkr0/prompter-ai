@@ -27,7 +27,7 @@ In the Dashboard, expand **Use a dedicated enhancement chat**. Select ChatGPT, G
 
 Conversation links are stored locally. Opening a saved link sends no draft text. The provider's account and usage limits apply when you submit a request.
 
-## Continue a conversation with Capsule (2.4.0 candidate)
+## Continue a conversation with Capsule (2.4.0)
 
 Open **Capsule** on the Dashboard or in the floating widget menu. Enter the goal,
 decisions, relevant excerpts, and next step. Review the preview, then select
