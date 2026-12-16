@@ -147,10 +147,11 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     ]) assert.ok(existsSync(join(extension, path)), `Missing runtime file ${path}`);
     t.diagnostic(`Archive bytes: ${statSync(archive).size}`);
 
-    context = await chromium.launchPersistentContext(join(work, 'profile'), {
+    const launch = () => chromium.launchPersistentContext(join(work, 'profile'), {
       channel: 'chromium', headless: true,
       args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
     });
+    context = await launch();
     context.setDefaultTimeout(8000);
     const errors = [];
     const watch = (page) => {
@@ -274,6 +275,16 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     t.diagnostic(`Chat fixture renderer: ${(metrics.JSHeapUsedSize / 1024 / 1024).toFixed(1)} MiB used JS heap, ${Math.round(metrics.TaskDuration * 1000)} ms accumulated main-thread task time`);
     await verifyMockCloud(app, worker);
     assert.deepEqual(errors, [], 'no uncaught page or extension console errors');
+
+    const persisted = await worker.evaluate(() =>
+      chrome.storage.local.get(['prompter_settings', 'prompter_history']));
+    assert.ok(persisted.prompter_history.length > 0, 'enhancements were saved to history');
+    await context.close();
+    context = await launch();
+    const restarted = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    assert.deepEqual(await restarted.evaluate(() =>
+      chrome.storage.local.get(['prompter_settings', 'prompter_history'])), persisted);
+    t.diagnostic('Settings and enhancement history persisted after Chromium restarted.');
   } finally {
     await context?.close();
     rmSync(work, { recursive: true, force: true });
