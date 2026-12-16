@@ -32,6 +32,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-color-scheme: dark)');
+    const syncTheme = () => {
+      document.documentElement.classList.toggle(
+        'dark', settings.theme === 'dark' || (settings.theme === 'system' && preference.matches),
+      );
+    };
+    syncTheme();
+    if (settings.theme !== 'system') return;
+    preference.addEventListener('change', syncTheme);
+    return () => preference.removeEventListener('change', syncTheme);
+  }, [settings.theme]);
+
   const updateSettings = useCallback(async (partial: Partial<UserSettings>) => {
     const updated = { ...settingsRef.current, ...partial };
     settingsRef.current = updated;

@@ -44,6 +44,9 @@ function ThemeToggle() {
               ? 'bg-white dark:bg-slate-700 shadow-sm text-primary-500'
               : ''
           }`}
+          type="button"
+          aria-label={`Use ${value} theme`}
+          aria-pressed={settings.theme === value}
           title={value}
         >
           <Icon size={14} />
@@ -57,7 +60,6 @@ export function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const { settings } = useSettings();
   const location = useLocation();
 
   // Save active route state for side panel restoration
@@ -68,6 +70,7 @@ export function Layout() {
   // Global Hotkey Listener (Ctrl+K for Search, Ctrl+Shift+A for Analyze)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileOpen(false);
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen(prev => !prev);
@@ -77,19 +80,7 @@ export function Layout() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Apply theme
-  useEffect(() => {
-    const root = document.documentElement;
-    if (settings.theme === 'dark') root.classList.add('dark');
-    else if (settings.theme === 'light') root.classList.remove('dark');
-    else {
-      const mq = window.matchMedia('(prefers-color-scheme: dark)');
-      if (mq.matches) root.classList.add('dark');
-      else root.classList.remove('dark');
-    }
-  }, [settings.theme]);
-
-  const SidebarContent = () => (
+  const SidebarContent = ({ mobile = false }: { mobile?: boolean }) => (
     <div className="flex flex-col h-full">
       {/* Logo */}
       <div className="flex items-center gap-3 px-4 py-5">
@@ -98,7 +89,7 @@ export function Layout() {
           <Zap size={18} className="text-white" fill="white" />
         </div>
         <AnimatePresence>
-          {sidebarOpen && (
+          {(mobile || sidebarOpen) && (
             <motion.div
               initial={{ opacity: 0, width: 0 }}
               animate={{ opacity: 1, width: 'auto' }}
@@ -113,18 +104,19 @@ export function Layout() {
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 px-3 space-y-1 mt-2">
+      <nav className="min-h-0 flex-1 overflow-y-auto px-3 space-y-1 mt-2">
         {NAV.map(({ to, icon: Icon, label }) => (
           <NavLink
             key={to}
             to={to}
+            aria-label={label}
             end={to === '/'}
             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
             onClick={() => setMobileOpen(false)}
           >
             <Icon size={18} className="shrink-0" />
             <AnimatePresence>
-              {sidebarOpen && (
+              {(mobile || sidebarOpen) && (
                 <motion.span
                   initial={{ opacity: 0, width: 0 }}
                   animate={{ opacity: 1, width: 'auto' }}
@@ -141,11 +133,12 @@ export function Layout() {
 
       {/* Bottom */}
       <div className="px-3 pb-4 space-y-3">
-        {sidebarOpen && <ThemeToggle />}
+        {(mobile || sidebarOpen) && <ThemeToggle />}
         <button
           onClick={() => setSidebarOpen(!sidebarOpen)}
           className="btn-icon w-full justify-center hidden lg:flex"
           title={sidebarOpen ? 'Collapse' : 'Expand'}
+          aria-label={sidebarOpen ? 'Collapse navigation' : 'Expand navigation'}
         >
           <ChevronRight size={16} className={`transition-transform ${sidebarOpen ? 'rotate-180' : ''}`} />
         </button>
@@ -187,7 +180,7 @@ export function Layout() {
               transition={{ type: 'spring', damping: 30, stiffness: 300 }}
               className="glass-sidebar fixed left-0 top-0 bottom-0 w-56 z-40 lg:hidden"
             >
-              <SidebarContent />
+              <SidebarContent mobile />
             </motion.aside>
           </>
         )}
@@ -197,7 +190,7 @@ export function Layout() {
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden relative z-10">
         {/* Mobile header */}
         <div className="lg:hidden flex items-center gap-3 px-4 py-3 border-b" style={{ borderColor: 'var(--border)', background: 'var(--bg-sidebar)', backdropFilter: 'blur(20px)' }}>
-          <button className="btn-icon" onClick={() => setMobileOpen(true)}>
+          <button className="btn-icon" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(!mobileOpen)}>
             <Menu size={20} />
           </button>
           <span className="font-bold gradient-text">Prompter AI</span>

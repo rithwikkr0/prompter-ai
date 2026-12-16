@@ -301,6 +301,7 @@ async function handle(message, sender, senderKey) {
       return {
         contextMode: contextModes.has(settings.contextMode) ? settings.contextMode : 'prompt_only',
         position: stored.prompter_widget_positions?.[sender.hostname],
+        theme: settings.theme,
         useMemory: settings.useMemory === true,
       };
     }

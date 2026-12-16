@@ -181,6 +181,20 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await app.getByRole('button', { name: /^continue$/i }).click();
     await app.getByRole('button', { name: /open dashboard/i }).click();
     await app.locator('textarea').first().waitFor();
+    for (const [selection, systemColor, expectedTheme] of [
+      ['dark', 'light', 'dark'], ['light', 'dark', 'light'], ['system', 'dark', 'dark'],
+    ]) {
+      await app.emulateMedia({ colorScheme: systemColor });
+      const toggle = app.getByRole('button', { name: 'Use ' + selection + ' theme' }).filter({ visible: true });
+      await toggle.click();
+      assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+      await app.waitForFunction(theme => getComputedStyle(document.documentElement).colorScheme === theme, expectedTheme);
+    }
+    await app.emulateMedia({ colorScheme: 'light' });
+    await app.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'light');
+    await app.getByRole('button', { name: 'Use dark theme' }).filter({ visible: true }).click();
+    await app.reload();
+    await app.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
     const saved = await worker.evaluate(async () => (await chrome.storage.local.get('prompter_settings')).prompter_settings);
     await app.getByText('Use a dedicated enhancement chat').click();
     const conversation = app.getByRole('textbox', { name: 'Conversation URL' });
@@ -225,11 +239,28 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await app.getByRole('textbox', { name: 'Your prompt' }).fill(original);
     await app.getByRole('button', { name: 'Enhance', exact: true }).click();
     await app.getByText(/Local rules|Chrome on-device AI/).first().waitFor();
-    for (const route of ['/memory', '/benchmark', '/history', '/favorites', '/templates', '/analytics', '/shortcuts', '/settings', '/help', '/about']) {
-      await app.goto(`chrome-extension://${id}/popup.html?context=sidepanel#${route}`);
-      await app.locator('main h1, main h2').first().waitFor();
-      assert.equal(new URL(app.url()).hash, '#' + route);
+    for (const [name, route] of [
+      ['AI Memory', '/memory'], ['Benchmark', '/benchmark'], ['History', '/history'],
+      ['Favorites', '/favorites'], ['Templates', '/templates'], ['Analytics', '/analytics'],
+      ['Shortcuts', '/shortcuts'], ['Settings', '/settings'], ['Help', '/help'], ['About', '/about'],
+    ]) {
+      await app.getByRole('link', { name, exact: true }).filter({ visible: true }).click();
+      await app.waitForURL(url => url.hash === '#' + route);
+      await app.locator('main h1').waitFor();
     }
+    await app.getByRole('button', { name: 'Collapse navigation' }).filter({ visible: true }).click();
+    await app.getByRole('link', { name: 'Dashboard', exact: true }).filter({ visible: true }).click();
+    await app.getByRole('textbox', { name: 'Your prompt' }).waitFor();
+    await app.setViewportSize({ width: 400, height: 580 });
+    const menu = app.getByRole('button', { name: 'Open navigation' });
+    await menu.click();
+    await app.getByRole('button', { name: 'Use dark theme' }).filter({ visible: true }).click();
+    await app.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
+    await app.keyboard.press('Escape');
+    assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+    assert.ok(await app.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await app.setViewportSize({ width: 1280, height: 720 });
+    await app.getByRole('button', { name: 'Expand navigation' }).filter({ visible: true }).click();
 
     await context.route(`${fixture}/**`, (route) => route.fulfill({
       contentType: 'text/html',
@@ -264,9 +295,33 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await capsulePage.close();
     await first.locator(editor).fill(original);
     const result = await enhance(first);
+    const panel = first.locator('#prompter-ai-panel');
+    await panel.locator('xpath=self::*[@data-prompter-theme="dark"]').waitFor();
+    assert.equal(await panel.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(16, 24, 39)');
+    await app.getByRole('button', { name: 'Use light theme' }).filter({ visible: true }).click();
+    await first.locator('#prompter-ai-close-btn').click();
+    await enhance(first);
+    await panel.locator('xpath=self::*[@data-prompter-theme="light"]').waitFor();
+    assert.equal(await panel.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(247, 250, 255)');
     t.diagnostic(`First widget click to result with no configured key: ${result.elapsed} ms`);
     assert.match(result.text, /react dashboard/i);
     assert.notEqual(result.text, original);
+    const diff = first.locator('#prompter-ai-diff-btn');
+    await diff.click();
+    await first.locator('.prompter-ai-diff-view').waitFor();
+    await diff.click();
+    await first.locator('.prompter-ai-diff-view').waitFor({ state: 'hidden' });
+    const copy = first.locator('#prompter-ai-copy-btn');
+    await copy.click();
+    await first.waitForFunction(() => document.querySelector('#prompter-ai-copy-btn')?.textContent === '✅');
+    const favorite = first.locator('#prompter-ai-fav-btn');
+    await favorite.click();
+    await first.waitForFunction(() => document.querySelector('#prompter-ai-fav-btn')?.textContent === '★');
+    await first.locator('#prompter-ai-save-btn').click();
+    await first.getByText('Saved to local history', { exact: false }).waitFor();
+    const exported = first.waitForEvent('download');
+    await first.locator('#prompter-ai-export-btn').click();
+    assert.match((await exported).suggestedFilename(), /^prompter-.*\.json$/);
     await first.locator('#prompter-ai-replace-btn').click();
     await waitForValue(first, editor, result.text);
     assert.equal(await first.locator('body').getAttribute('data-last-editor-input'), result.text);
@@ -319,11 +374,13 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
       ['https://copilot.microsoft.com', '<textarea data-testid="chat-input"></textarea>'],
       ['https://copilot.com', '<textarea data-testid="chat-input"></textarea>'],
       ['https://grok.com', '<textarea></textarea>'],
+      ['https://chat.openai.com', '<textarea id="prompt-textarea"></textarea>'],
+      ['https://x.com', '<textarea placeholder="Ask Grok"></textarea>'],
     ];
     for (const [origin, input] of fixtures) {
       await context.route(`${origin}/**`, (route) => route.fulfill({ contentType: 'text/html', body: html(false, input) }));
       const platform = await context.newPage();
-      await platform.goto(`${origin}/fixture`);
+      await platform.goto(origin === 'https://x.com' ? `${origin}/i/grok` : `${origin}/fixture`);
       const draft = 'Give me a prompt for Antigravity';
       await platform.locator('textarea, [contenteditable=true]').first().fill(draft);
       await platform.locator(widget).waitFor();

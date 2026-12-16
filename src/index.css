@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @font-face {
   font-family: Inter;
   font-style: normal;
@@ -10,6 +12,7 @@
 
 /* ─── CSS Custom Properties ─────────────────────────────────────────────────── */
 :root {
+  color-scheme: light;
   /* Brand */
   --color-primary: #4285F4;
   --color-primary-light: #EBF2FF;
@@ -28,12 +31,13 @@
   --border-focus: rgba(66, 133, 244, 0.5);
   --text-primary: #0f172a;
   --text-secondary: #475569;
-  --text-muted: #94a3b8;
+  --text-muted: #52627a;
   --shadow-card: 0 4px 24px rgba(0,0,0,0.08), 0 1px 4px rgba(0,0,0,0.04);
   --shadow-elevated: 0 12px 40px rgba(0,0,0,0.12), 0 2px 8px rgba(0,0,0,0.06);
 }
 
-.dark {
+html.dark {
+  color-scheme: dark;
   --bg-app: linear-gradient(135deg, #060b1a 0%, #0d1424 50%, #0a0f1e 100%);
   --bg-card: rgba(15, 23, 42, 0.7);
   --bg-card-hover: rgba(20, 31, 58, 0.85);
@@ -44,7 +48,7 @@
   --border-focus: rgba(66, 133, 244, 0.6);
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
-  --text-muted: #475569;
+  --text-muted: #94a3b8;
   --shadow-card: 0 4px 24px rgba(0,0,0,0.3), 0 1px 4px rgba(0,0,0,0.2);
   --shadow-elevated: 0 12px 40px rgba(0,0,0,0.5), 0 2px 8px rgba(0,0,0,0.3);
 }

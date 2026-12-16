@@ -281,11 +281,32 @@
   }
 
   // ─── Panel CSS ──────────────────────────────────────────────────────────────
-  var PANEL_CSS = '' +
+  var THEME_CSS =
+    '#prompter-ai-panel,#prompter-ai-widget{color-scheme:dark;--pa-surface:#101827;--pa-input:#182336;' +
+    '--pa-text:#edf3ff;--pa-muted:#abbad2;--pa-border:#42516a;--pa-accent:#9dc7ff;--pa-error:#ffc0c0;--pa-success:#9be5b1}' +
+    '#prompter-ai-panel[data-prompter-theme="light"],#prompter-ai-widget[data-prompter-theme="light"]{' +
+    'color-scheme:light;--pa-surface:#f7faff;--pa-input:#edf2fa;--pa-text:#17253c;--pa-muted:#40536e;' +
+    '--pa-border:#a6b5ca;--pa-accent:#174d9d;--pa-error:#992426;--pa-success:#176338}';
+
+  var themeMode = 'system';
+  var themePreference = window.matchMedia('(prefers-color-scheme: dark)');
+  function applyWidgetTheme() {
+    var theme = themeMode === 'system' ? (themePreference.matches ? 'dark' : 'light') : themeMode;
+    if (_widget) _widget.dataset.prompterTheme = theme;
+    if (_panel) _panel.dataset.prompterTheme = theme;
+  }
+  themePreference.addEventListener('change', applyWidgetTheme);
+
+  function refreshWidgetTheme(response) {
+    if (['light', 'dark', 'system'].includes(response.theme)) themeMode = response.theme;
+    applyWidgetTheme();
+  }
+
+  var PANEL_CSS = THEME_CSS +
     '#prompter-ai-panel{position:fixed;top:0;right:0;bottom:0;width:min(390px, 100vw);z-index:2147483646;' +
     'display:flex;flex-direction:column;' +
-    'background:rgba(6,11,26,0.97);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);' +
-    'border-left:1px solid rgba(255,255,255,0.07);' +
+    'background:var(--pa-surface);color:var(--pa-text);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);' +
+    'border-left:1px solid var(--pa-border);' +
     'box-shadow:-12px 0 60px rgba(0,0,0,0.7),' +
     '-2px 0 0 rgba(66,133,244,0.08);' +
     'transform:translateX(102%);' +
@@ -296,31 +317,31 @@
     '#prompter-ai-panel *{box-sizing:border-box;-webkit-font-smoothing:antialiased}' +
 
     '#prompter-ai-hdr{display:flex;align-items:center;justify-content:space-between;' +
-    'padding:13px 15px;border-bottom:1px solid rgba(255,255,255,0.05);' +
-    'background:rgba(255,255,255,0.015);flex-shrink:0}' +
+    'padding:13px 15px;border-bottom:1px solid var(--pa-border);' +
+    'background:var(--pa-input);flex-shrink:0}' +
 
     '#prompter-ai-body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}' +
     '#prompter-ai-body::-webkit-scrollbar{width:3px}' +
-    '#prompter-ai-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.1);border-radius:2px}' +
+    '#prompter-ai-body::-webkit-scrollbar-thumb{background:var(--pa-input);border-radius:2px}' +
 
-    '#prompter-ai-footer{padding:11px 14px;border-top:1px solid rgba(255,255,255,0.05);' +
-    'flex-shrink:0;background:rgba(255,255,255,0.008)}' +
+    '#prompter-ai-footer{padding:11px 14px;border-top:1px solid var(--pa-border);' +
+    'flex-shrink:0;background:var(--pa-input)}' +
 
-    '.prompter-ai-card{background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.07);' +
+    '.prompter-ai-card{background:var(--pa-input);border:1px solid var(--pa-border);' +
     'border-radius:12px;padding:11px}' +
 
     '.prompter-ai-label{font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.1em;' +
-    'color:rgba(255,255,255,0.3);margin-bottom:7px}' +
+    'color:var(--pa-muted);margin-bottom:7px}' +
 
     '.prompter-ai-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:20px;' +
     'font-size:11px;font-weight:600;margin:2px 2px}' +
 
-    '.prompter-ai-ibtn{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);' +
-    'color:rgba(255,255,255,0.55);width:28px;height:28px;border-radius:8px;cursor:pointer;' +
+    '.prompter-ai-ibtn{background:var(--pa-input);border:1px solid var(--pa-border);' +
+    'color:var(--pa-muted);width:28px;height:28px;border-radius:8px;cursor:pointer;' +
     'display:inline-flex;align-items:center;justify-content:center;font-size:13px;' +
     'transition:all 0.15s;flex-shrink:0}' +
-    '.prompter-ai-ibtn:hover{background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.18)}' +
-    '.prompter-ai-ibtn.active{background:rgba(66,133,244,0.18);border-color:rgba(66,133,244,0.35);color:#93c5fd}' +
+    '.prompter-ai-ibtn:hover{background:var(--pa-input);color:var(--pa-text);border-color:rgba(255,255,255,0.18)}' +
+    '.prompter-ai-ibtn.active{background:rgba(66,133,244,0.18);border-color:rgba(66,133,244,0.35);color:var(--pa-accent)}' +
 
     '.prompter-ai-btn{padding:9px 14px;border-radius:10px;border:none;cursor:pointer;' +
     'font-size:12px;font-weight:600;font-family:inherit;' +
@@ -329,25 +350,25 @@
     '.prompter-ai-btn-primary{background:linear-gradient(135deg,#3b82f6,#7c3aed);color:#fff;flex:1}' +
     '.prompter-ai-btn-primary:hover{filter:brightness(1.12);transform:translateY(-1px);' +
     'box-shadow:0 4px 16px rgba(59,130,246,0.35)}' +
-    '.prompter-ai-btn-secondary{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.09);' +
-    'color:rgba(255,255,255,0.65)}' +
-    '.prompter-ai-btn-secondary:hover{background:rgba(255,255,255,0.09);color:#fff}' +
-    '.prompter-ai-btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);' +
-    'color:rgba(255,255,255,0.4);font-size:11px;padding:7px 10px}' +
-    '.prompter-ai-btn-ghost:hover{background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.7)}' +
+    '.prompter-ai-btn-secondary{background:var(--pa-input);border:1px solid var(--pa-border);' +
+    'color:var(--pa-muted)}' +
+    '.prompter-ai-btn-secondary:hover{background:var(--pa-input);color:var(--pa-text)}' +
+    '.prompter-ai-btn-ghost{background:transparent;border:1px solid var(--pa-border);' +
+    'color:var(--pa-muted);font-size:11px;padding:7px 10px}' +
+    '.prompter-ai-btn-ghost:hover{background:var(--pa-input);color:var(--pa-muted)}' +
 
     '#prompter-ai-enhanced-ta{width:100%;min-height:120px;max-height:240px;resize:vertical;' +
-    'background:rgba(255,255,255,0.04);border:1.5px solid rgba(255,255,255,0.09);' +
+    'background:var(--pa-input);border:1.5px solid var(--pa-border);' +
     'border-radius:9px;padding:10px;' +
-    'color:#e2e8f0;font-size:12.5px;line-height:1.65;' +
+    'color:var(--pa-text);font-size:12.5px;line-height:1.65;' +
     'font-family:inherit;outline:none}' +
     '#prompter-ai-enhanced-ta:focus{border-color:rgba(59,130,246,0.5);' +
     'box-shadow:0 0 0 3px rgba(59,130,246,0.08)}' +
 
     '.prompter-ai-diff-view{width:100%;min-height:120px;max-height:240px;overflow-y:auto;' +
-    'background:rgba(255,255,255,0.04);border:1.5px solid rgba(59,130,246,0.3);' +
+    'background:var(--pa-input);border:1.5px solid rgba(59,130,246,0.3);' +
     'border-radius:9px;padding:10px;' +
-    'color:#e2e8f0;font-size:12.5px;line-height:1.65;' +
+    'color:var(--pa-text);font-size:12.5px;line-height:1.65;' +
     'font-family:inherit}' +
 
     '.prompter-ai-imp-row{display:flex;gap:8px;align-items:flex-start;margin-bottom:7px}' +
@@ -388,6 +409,7 @@
 
     _panel = document.createElement('div');
     _panel.id = 'prompter-ai-panel';
+    applyWidgetTheme();
     _panel.setAttribute('role', 'complementary');
     _panel.setAttribute('aria-label', 'Prompter AI Assistant');
     _panel.inert = true;
@@ -406,7 +428,7 @@
             'background:linear-gradient(135deg,#4285F4,#9333EA);' +
             'display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0">✨</div>' +
           '<div>' +
-            '<div style="color:#f1f5f9;font-size:13px;font-weight:700;line-height:1.1">Prompter AI</div>' +
+            '<div style="color:var(--pa-text);font-size:13px;font-weight:700;line-height:1.1">Prompter AI</div>' +
             '<span id="prompter-ai-plat-badge" style="font-size:10px;font-weight:600;padding:1px 7px;' +
               'border-radius:10px;background:' + PLAT.color + '1a;color:' + PLAT.color + ';' +
               'border:1px solid ' + PLAT.color + '33;display:inline-block">' + PLAT.name + '</span>' +
@@ -423,36 +445,36 @@
       '<div id="prompter-ai-body">' +
 
         // Idle state
-        '<div id="prompter-ai-idle" style="text-align:center;padding:48px 0;color:rgba(255,255,255,0.25)">' +
+        '<div id="prompter-ai-idle" style="text-align:center;padding:48px 0;color:var(--pa-muted)">' +
           '<div style="font-size:40px;margin-bottom:14px;opacity:0.6">✨</div>' +
           '<div style="font-size:13px;font-weight:600;margin-bottom:6px">Prompter AI Ready</div>' +
           '<div style="font-size:11px;line-height:1.6;opacity:0.7">' +
             'Click the ✨ button or press<br>' +
-            '<code style="background:rgba(255,255,255,0.08);padding:2px 7px;border-radius:5px;font-size:10px">Ctrl+Shift+E</code>' +
+            '<code style="background:var(--pa-input);padding:2px 7px;border-radius:5px;font-size:10px">Ctrl+Shift+E</code>' +
             '<br><br>Your conversation stays fully visible.' +
           '</div>' +
         '</div>' +
 
         // Loading state
-        '<div id="prompter-ai-loading" style="display:none;text-align:center;padding:48px 0;color:rgba(255,255,255,0.45)">' +
+        '<div id="prompter-ai-loading" style="display:none;text-align:center;padding:48px 0;color:var(--pa-muted)">' +
           '<div class="prompter-ai-spin" style="font-size:30px;margin-bottom:14px">⟳</div>' +
           '<div id="prompter-ai-loading-msg" style="font-size:13px;font-weight:600;margin-bottom:6px">Analyzing prompt...</div>' +
           '<button class="prompter-ai-btn prompter-ai-btn-ghost" id="prompter-ai-cancel-btn">Cancel</button>' +
         '</div>' +
         '<div id="prompter-ai-error" role="alert" style="display:none;padding:24px 0">' +
-          '<p id="prompter-ai-error-message" style="color:#fca5a5;white-space:pre-wrap"></p>' +
+          '<p id="prompter-ai-error-message" style="color:var(--pa-error);white-space:pre-wrap"></p>' +
           '<button class="prompter-ai-btn prompter-ai-btn-ghost" id="prompter-ai-retry-btn">Try again</button>' +
         '</div>' +
 
         // Smart Interview questionnaire state (Step-by-step Wizard)
         '<div id="prompter-ai-interview" style="display:none" class="prompter-ai-fade-in">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
-            '<span style="font-size:12px;font-weight:700;color:#f1f5f9">Smart Prompt Interview</span>' +
-            '<span id="prompter-ai-wizard-progress" style="font-size:10px;color:rgba(255,255,255,0.4)">Question 1 of 3</span>' +
+            '<span style="font-size:12px;font-weight:700;color:var(--pa-text)">Smart Prompt Interview</span>' +
+            '<span id="prompter-ai-wizard-progress" style="font-size:10px;color:var(--pa-muted)">Question 1 of 3</span>' +
           '</div>' +
 
           // Progress bar
-          '<div style="width:100%;height:3px;background:rgba(255,255,255,0.05);border-radius:2px;margin-bottom:12px;overflow:hidden">' +
+          '<div style="width:100%;height:3px;background:var(--pa-input);border-radius:2px;margin-bottom:12px;overflow:hidden">' +
             '<div id="prompter-ai-wizard-progress-bar" style="width:33%;height:100%;background:linear-gradient(90deg,#4285F4,#9333EA);transition:width 0.3s ease"></div>' +
           '</div>' +
 
@@ -462,10 +484,10 @@
           // AI Prompt Builder (Evolving Live)
           '<div class="prompter-ai-card" style="margin-bottom:12px;padding:9px;background:rgba(66,133,244,0.02);border-color:rgba(66,133,244,0.12)">' +
             '<div class="prompter-ai-label" style="margin-bottom:4px;font-size:8.5px">AI Prompt Builder (Evolving Live)</div>' +
-            '<div style="font-size:9.5px;color:rgba(255,255,255,0.4);margin-bottom:2px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap">Original: <span id="prompter-ai-builder-original" style="font-style:italic"></span></div>' +
-            '<div style="font-size:9.5px;color:#93c5fd;margin-bottom:4px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap">Answers: <span id="prompter-ai-builder-answers">None</span></div>' +
-            '<div style="font-size:9.5px;color:rgba(255,255,255,0.3);margin-bottom:2px">Evolving Prompt Draft:</div>' +
-            '<textarea id="prompter-ai-builder-draft" readonly style="width:100%;min-height:54px;max-height:80px;font-size:10px;font-family:monospace;background:rgba(0,0,0,0.25);border:1px solid rgba(255,255,255,0.05);border-radius:6px;color:rgba(255,255,255,0.65);padding:4px 6px;resize:none;outline:none"></textarea>' +
+            '<div style="font-size:9.5px;color:var(--pa-muted);margin-bottom:2px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap">Original: <span id="prompter-ai-builder-original" style="font-style:italic"></span></div>' +
+            '<div style="font-size:9.5px;color:var(--pa-accent);margin-bottom:4px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap">Answers: <span id="prompter-ai-builder-answers">None</span></div>' +
+            '<div style="font-size:9.5px;color:var(--pa-muted);margin-bottom:2px">Evolving Prompt Draft:</div>' +
+            '<textarea id="prompter-ai-builder-draft" readonly style="width:100%;min-height:54px;max-height:80px;font-size:10px;font-family:monospace;background:rgba(0,0,0,0.25);border:1px solid var(--pa-border);border-radius:6px;color:var(--pa-muted);padding:4px 6px;resize:none;outline:none"></textarea>' +
           '</div>' +
 
           '<div style="display:flex;gap:6px">' +
@@ -477,15 +499,15 @@
 
         // Result state
         '<div id="prompter-ai-result" style="display:none" class="prompter-ai-fade-in">' +
-          '<div id="prompter-ai-engine-label" role="status" style="font-size:11px;color:#bfdbfe;margin-bottom:10px"></div>' +
+          '<div id="prompter-ai-engine-label" role="status" style="font-size:11px;color:var(--pa-accent);margin-bottom:10px"></div>' +
 
           // Score + Intent
           '<div style="display:flex;gap:12px;align-items:center;margin-bottom:2px">' +
             '<div style="position:relative;width:56px;height:56px;flex-shrink:0" id="prompter-ai-score-ring"></div>' +
             '<div style="flex:1;min-width:0">' +
               '<div id="prompter-ai-intent-tag" style="margin-bottom:4px"></div>' +
-              '<div id="prompter-ai-confidence" style="font-size:10px;color:rgba(255,255,255,0.35);margin-bottom:4px"></div>' +
-              '<div id="prompter-ai-explanation" style="font-size:11px;color:rgba(255,255,255,0.5);line-height:1.5"></div>' +
+              '<div id="prompter-ai-confidence" style="font-size:10px;color:var(--pa-muted);margin-bottom:4px"></div>' +
+              '<div id="prompter-ai-explanation" style="font-size:11px;color:var(--pa-muted);line-height:1.5"></div>' +
             '</div>' +
           '</div>' +
 
@@ -505,14 +527,14 @@
 
           // Learning Mode: Why this prompt became better
           '<div id="prompter-ai-why-better-card" class="prompter-ai-card" style="display:none;background:rgba(52,168,83,0.02);border-color:rgba(52,168,83,0.12)">' +
-            '<div class="prompter-ai-label" style="color:#86efac;margin-bottom:6px">Why this prompt became better</div>' +
-            '<div id="prompter-ai-why-better-list" style="font-size:11px;color:rgba(255,255,255,0.55);line-height:1.5;display:flex;flex-direction:column;gap:4px"></div>' +
+            '<div class="prompter-ai-label" style="color:var(--pa-success);margin-bottom:6px">Why this prompt became better</div>' +
+            '<div id="prompter-ai-why-better-list" style="font-size:11px;color:var(--pa-muted);line-height:1.5;display:flex;flex-direction:column;gap:4px"></div>' +
           '</div>' +
 
           // v2.2 Contextual Intelligence: Assumptions Used
           '<div id="prompter-ai-assumptions-card" class="prompter-ai-card" style="display:none;background:rgba(66,133,244,0.02);border-color:rgba(66,133,244,0.12)">' +
-            '<div class="prompter-ai-label" style="color:#93c5fd;margin-bottom:6px">✓ Assumptions Used (No Interruption)</div>' +
-            '<div id="prompter-ai-assumptions-list" style="font-size:10.5px;color:rgba(255,255,255,0.6);line-height:1.5;display:flex;flex-direction:column;gap:4px"></div>' +
+            '<div class="prompter-ai-label" style="color:var(--pa-accent);margin-bottom:6px">✓ Assumptions Used (No Interruption)</div>' +
+            '<div id="prompter-ai-assumptions-list" style="font-size:10.5px;color:var(--pa-muted);line-height:1.5;display:flex;flex-direction:column;gap:4px"></div>' +
           '</div>' +
 
           // Enhanced prompt
@@ -541,7 +563,7 @@
           '<button class="prompter-ai-btn prompter-ai-btn-ghost" style="flex:1" id="prompter-ai-save-btn">💾 Save</button>' +
           '<button class="prompter-ai-btn prompter-ai-btn-ghost" style="flex:1" id="prompter-ai-export-btn">⬇ Export</button>' +
         '</div>' +
-        '<div style="margin-top:8px;text-align:center;font-size:10px;color:rgba(255,255,255,0.18)">' +
+        '<div style="margin-top:8px;text-align:center;font-size:10px;color:var(--pa-muted)">' +
           'Ctrl+Shift+E · Right-click for more options' +
         '</div>' +
       '</div>';
@@ -588,6 +610,7 @@
 
   function _openPanel() {
     if (!_panel) _createPanel();
+    if (!S.panelOpen) send({ type: 'GET_WIDGET_SETTINGS' }).then(refreshWidgetTheme).catch(function () {});
     S.panelOpen = true;
     _widget?.classList.add('prompter-ai-panel-open');
     _panel.inert = false;
@@ -654,7 +677,7 @@
       if (result.missingContext && result.missingContext.length) {
         missingCard.style.display = 'block';
         missingTags.innerHTML = result.missingContext.map(function (m) {
-          return '<span class="prompter-ai-tag" style="background:rgba(251,188,5,0.1);color:#fde68a;' +
+          return '<span class="prompter-ai-tag" style="background:rgba(251,188,5,0.1);color:var(--pa-text);' +
             'border:1px solid rgba(251,188,5,0.2)">' + _esc(m) + '</span>';
         }).join('');
       } else {
@@ -672,9 +695,9 @@
         imprList.innerHTML = result.improvements.map(function (imp) {
           return '<div class="prompter-ai-imp-row">' +
             '<div class="prompter-ai-imp-icon">' + (imp.icon || '✓') + '</div>' +
-            '<div><div style="color:#f1f5f9;font-size:11.5px;font-weight:600;margin-bottom:2px">' +
+            '<div><div style="color:var(--pa-text);font-size:11.5px;font-weight:600;margin-bottom:2px">' +
             _esc(imp.type) + '</div>' +
-            '<div style="color:rgba(255,255,255,0.4);font-size:11px;line-height:1.4">' +
+            '<div style="color:var(--pa-muted);font-size:11px;line-height:1.4">' +
             _esc(imp.description) + '</div></div></div>';
         }).join('');
       }
@@ -705,7 +728,7 @@
         asmCard.style.display = 'block';
         asmList.innerHTML = result.assumptions.map(function (item) {
           return '<div style="display:flex;gap:6px;align-items:start">' +
-            '<span style="color:#93c5fd;font-weight:bold">✓</span>' +
+            '<span style="color:var(--pa-accent);font-weight:bold">✓</span>' +
             '<span>' + _esc(item.replace(/^[✓✓]\s*/, '')) + '</span>' +
             '</div>';
         }).join('');
@@ -995,7 +1018,7 @@
       var otherInput = document.createElement('input');
       otherInput.type = 'text';
       otherInput.placeholder = 'Type custom value...';
-      otherInput.style.cssText = 'padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff;font-size:11px;width:100%;outline:none';
+      otherInput.style.cssText = 'padding:6px 10px;border-radius:8px;border:1px solid var(--pa-border);background:var(--pa-input);color:var(--pa-text);font-size:11px;width:100%;outline:none';
       otherContainer.appendChild(otherInput);
 
       var selectedVal = _selectedAnswers[q.id] || '';
@@ -1004,11 +1027,11 @@
       q.options.forEach(function (opt) {
         var pill = document.createElement('span');
         pill.textContent = opt;
-        pill.style.cssText = 'font-size:10.5px;padding:5px 9px;border-radius:10px;border:1px solid rgba(255,255,255,0.08);cursor:pointer;transition:all 0.15s;background:rgba(255,255,255,0.02);color:rgba(255,255,255,0.6)';
+        pill.style.cssText = 'font-size:10.5px;padding:5px 9px;border-radius:10px;border:1px solid var(--pa-border);cursor:pointer;transition:all 0.15s;background:var(--pa-input);color:var(--pa-muted)';
 
         if (selectedVal === opt) {
           pill.style.background = 'rgba(66, 133, 244, 0.15)';
-          pill.style.color = '#93c5fd';
+          pill.style.color = 'var(--pa-accent)';
           pill.style.borderColor = 'rgba(66, 133, 244, 0.4)';
         }
 
@@ -1033,12 +1056,12 @@
       // Render "Other..." pill
       var otherPill = document.createElement('span');
       otherPill.textContent = 'Other...';
-      otherPill.style.cssText = 'font-size:10.5px;padding:5px 9px;border-radius:10px;border:1px solid rgba(255,255,255,0.08);cursor:pointer;transition:all 0.15s;background:rgba(255,255,255,0.02);color:rgba(255,255,255,0.6)';
+      otherPill.style.cssText = 'font-size:10.5px;padding:5px 9px;border-radius:10px;border:1px solid var(--pa-border);cursor:pointer;transition:all 0.15s;background:var(--pa-input);color:var(--pa-muted)';
 
       var isCustomValue = selectedVal && !q.options.includes(selectedVal) && selectedVal !== 'Skipped';
       if (isCustomValue) {
         otherPill.style.background = 'rgba(66, 133, 244, 0.15)';
-        otherPill.style.color = '#93c5fd';
+        otherPill.style.color = 'var(--pa-accent)';
         otherPill.style.borderColor = 'rgba(66, 133, 244, 0.4)';
         otherContainer.style.display = 'block';
         otherInput.value = selectedVal;
@@ -1054,11 +1077,11 @@
       // Render "Skip" pill
       var skipPill = document.createElement('span');
       skipPill.textContent = 'Skip';
-      skipPill.style.cssText = 'font-size:10.5px;padding:5px 9px;border-radius:10px;border:1px solid rgba(255,255,255,0.08);cursor:pointer;transition:all 0.15s;background:rgba(255,255,255,0.02);color:rgba(255,255,255,0.6)';
+      skipPill.style.cssText = 'font-size:10.5px;padding:5px 9px;border-radius:10px;border:1px solid var(--pa-border);cursor:pointer;transition:all 0.15s;background:var(--pa-input);color:var(--pa-muted)';
 
       if (selectedVal === 'Skipped') {
         skipPill.style.background = 'rgba(255,255,255,0.08)';
-        skipPill.style.color = 'rgba(255,255,255,0.85)';
+        skipPill.style.color = 'var(--pa-text)';
       }
 
       skipPill.addEventListener('click', function () {
@@ -1087,10 +1110,10 @@
 
       // Memory settings (Remember choice & Use as default)
       var memoryContainer = document.createElement('div');
-      memoryContainer.style.cssText = 'display:flex;gap:12px;align-items:center;margin-top:10px;border-top:1px solid rgba(255,255,255,0.05);padding-top:8px';
+      memoryContainer.style.cssText = 'display:flex;gap:12px;align-items:center;margin-top:10px;border-top:1px solid var(--pa-border);padding-top:8px';
 
       var rememberLabel = document.createElement('label');
-      rememberLabel.style.cssText = 'display:flex;align-items:center;gap:4px;cursor:pointer;font-size:10px;color:rgba(255,255,255,0.45)';
+      rememberLabel.style.cssText = 'display:flex;align-items:center;gap:4px;cursor:pointer;font-size:10px;color:var(--pa-muted)';
       var rememberCb = document.createElement('input');
       rememberCb.type = 'checkbox';
       rememberCb.style.cssText = 'width:11px;height:11px;margin:0';
@@ -1105,7 +1128,7 @@
       rememberLabel.appendChild(document.createTextNode('Remember choice'));
 
       var defaultLabel = document.createElement('label');
-      defaultLabel.style.cssText = 'display:flex;align-items:center;gap:4px;cursor:pointer;font-size:10px;color:rgba(255,255,255,0.45)';
+      defaultLabel.style.cssText = 'display:flex;align-items:center;gap:4px;cursor:pointer;font-size:10px;color:var(--pa-muted)';
       var defaultCb = document.createElement('input');
       defaultCb.type = 'checkbox';
       defaultCb.style.cssText = 'width:11px;height:11px;margin:0';
@@ -1129,7 +1152,7 @@
         Array.from(pillsContainer.children).forEach(function (sib) {
           var active = sib.textContent === targetPillText;
           sib.style.background = active ? 'rgba(66, 133, 244, 0.15)' : 'rgba(255,255,255,0.02)';
-          sib.style.color = active ? '#93c5fd' : 'rgba(255,255,255,0.6)';
+          sib.style.color = active ? 'var(--pa-accent)' : 'var(--pa-muted)';
           sib.style.borderColor = active ? 'rgba(66, 133, 244, 0.4)' : 'rgba(255,255,255,0.08)';
         });
       }
@@ -1302,6 +1325,7 @@
 
   function _buildWidget() {
     if (_widget?.isConnected || !document.body) return;
+    _injectCSS();
     var CSS = '' +
       '<style>' +
       '@keyframes pfWPulse{0%,100%{box-shadow:0 4px 20px rgba(66,133,244,0.4),0 0 0 0 rgba(66,133,244,0.15)}' +
@@ -1317,11 +1341,11 @@
       'opacity:0;transform:translateY(10px) scale(0.97);pointer-events:none;' +
       'transition:opacity 0.2s,transform 0.2s cubic-bezier(0.34,1.56,0.64,1)}' +
       '#prompter-ai-widget-subs.prompter-ai-xs-open{opacity:1;transform:none;pointer-events:auto}' +
-      '.prompter-ai-ws-btn{background:rgba(8,14,30,0.96);color:rgba(255,255,255,0.75);' +
-      'border:1px solid rgba(255,255,255,0.1);padding:6px 13px;border-radius:9px;' +
+      '.prompter-ai-ws-btn{background:var(--pa-surface);color:var(--pa-muted);' +
+      'border:1px solid var(--pa-border);padding:6px 13px;border-radius:9px;' +
       'font-size:11px;font-weight:600;cursor:pointer;backdrop-filter:blur(20px);' +
       'transition:all 0.15s;white-space:nowrap;font-family:inherit}' +
-      '.prompter-ai-ws-btn:hover{background:rgba(20,30,50,0.98);color:#fff;border-color:rgba(255,255,255,0.2)}' +
+      '.prompter-ai-ws-btn:hover{background:var(--pa-input);color:var(--pa-text);border-color:rgba(255,255,255,0.2)}' +
       '#prompter-ai-main-widget-btn{width:50px;height:50px;border-radius:14px;border:none;' +
       'background:linear-gradient(135deg,#4285F4,#9333EA);color:#fff;font-size:20px;' +
       'cursor:pointer;animation:pfWPulse 3.5s infinite;' +
@@ -1333,6 +1357,7 @@
     _widget = document.createElement('div');
     _widget.id = 'prompter-ai-widget';
     _widget.dataset.prompterVersion = chrome.runtime.getManifest().version;
+    applyWidgetTheme();
     _widget.innerHTML = CSS +
       '<div id="prompter-ai-widget-subs" inert>' +
         '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-analyze">🔍 Analyze</button>' +
@@ -1341,7 +1366,7 @@
         '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-capsule">Capsule</button>' +
         '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-settings">⚙️ Settings</button>' +
         '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-panel" ' +
-          'style="background:rgba(66,133,244,0.12);border-color:rgba(66,133,244,0.25);color:#93c5fd">' +
+          'style="background:rgba(66,133,244,0.12);border-color:rgba(66,133,244,0.25);color:var(--pa-accent)">' +
           '📊 Assistant Panel</button>' +
       '</div>' +
       '<button id="prompter-ai-main-widget-btn" aria-label="Enhance prompt or open Prompter AI actions" aria-controls="prompter-ai-widget-subs" aria-expanded="false" title="Enhance Prompt — Ctrl+Shift+E">' +
@@ -1355,6 +1380,7 @@
     // Restore saved widget coordinates
     var widget = _widget;
     send({ type: 'GET_WIDGET_SETTINGS' }).then(function (response) {
+      refreshWidgetTheme(response);
       var pos = response.position;
       if (widget === _widget && pos && Number.isFinite(pos.top) && Number.isFinite(pos.left)) {
         positionWidget(pos.left, pos.top);
@@ -1367,6 +1393,7 @@
 
     function toggleSubs() {
       _expanded = !_expanded;
+      if (_expanded) send({ type: 'GET_WIDGET_SETTINGS' }).then(refreshWidgetTheme).catch(function () {});
       subsEl.classList.toggle('prompter-ai-xs-open', _expanded);
       subsEl.inert = !_expanded;
       mainBtn.setAttribute('aria-expanded', String(_expanded));

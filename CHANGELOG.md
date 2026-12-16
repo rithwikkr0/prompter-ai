@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.4.1] — Release candidate
 
 - Isolate the current floating widget from older widget markup and identify its installed version.
+- Apply light, dark, and system appearance consistently to the dashboard, popup, and floating assistant.
+- Keep navigation and theme controls usable at popup widths after collapsing the desktop sidebar.
 
 ## [2.4.0]
 
