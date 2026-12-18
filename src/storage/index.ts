@@ -157,10 +157,11 @@ export const storage = {
       },
     };
   },
+  saveSettings: (settings: UserSettings) => set(KEYS.SETTINGS, settings),
   updateSettings(partial: Partial<UserSettings>): Promise<UserSettings> {
     const save = async () => {
       const updated = { ...await storage.getSettings(), ...partial };
-      await set(KEYS.SETTINGS, updated);
+      await storage.saveSettings(updated);
       return updated;
     };
     return navigator.locks ? navigator.locks.request(KEYS.SETTINGS, save) : save();

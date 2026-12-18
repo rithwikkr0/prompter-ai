@@ -39,6 +39,10 @@ test('extension settings retain saved choices and migrate the legacy storage rec
   assert.equal(data.prompter_settings.theme, 'dark');
   await storage.saveSettings({ ...settings, theme: 'light' });
   assert.equal((await storage.getSettings()).theme, 'light');
+  await storage.updateSettings({ quickEnhanceMode: 'preview' });
+  const updated = await storage.updateSettings({ theme: 'system' });
+  assert.equal(updated.quickEnhanceMode, 'preview');
+  assert.equal(updated.theme, 'system');
 });
 
 test('local history and favorites survive JSON import and export', async () => {
