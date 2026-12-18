@@ -157,7 +157,7 @@ async function exerciseQuickActions(page, worker, t) {
   }
 }
 
-async function verifyMockCloud(app, worker) {
+async function verifyMockCloud(app, worker, chat) {
   await worker.evaluate(async () => {
     const { prompter_settings: originalSettings } = await chrome.storage.local.get('prompter_settings');
     await chrome.storage.local.set({
@@ -170,7 +170,9 @@ async function verifyMockCloud(app, worker) {
     const requests = [];
     let delayedRequestStarted;
     const delayedRequest = new Promise((resolve) => { delayedRequestStarted = resolve; });
-    globalThis.qaCloud = { originalFetch, originalSettings, requests, delayedRequest };
+    let rewriteStarted;
+    const pendingRewrite = new Promise((resolve) => { rewriteStarted = resolve; });
+    globalThis.qaCloud = { originalFetch, originalSettings, requests, delayedRequest, pendingRewrite };
     globalThis.fetch = (url, options) => {
       const body = JSON.parse(options.body);
       const input = JSON.parse(body.messages[1].content);
@@ -178,6 +180,14 @@ async function verifyMockCloud(app, worker) {
       if (input.userPrompt === 'Wait for cancellation') {
         delayedRequestStarted();
         return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }));
+      }
+      if (input.userPrompt === 'Write a draft about the Moon') {
+        return new Promise((resolve) => {
+          globalThis.qaCloud.finishRewrite = () => resolve(Response.json({
+            choices: [{ message: { content: JSON.stringify({ enhancedPrompt: 'Write a short draft about the Moon.' }) } }],
+          }));
+          rewriteStarted();
+        });
       }
       if (input.userPrompt === 'Simulate a rate limit') return Promise.resolve(new Response(null, { status: 429 }));
       const content = JSON.stringify({ enhancedPrompt: 'Cloud fixture result', explanation: 'Fixture output' });
@@ -226,6 +236,20 @@ async function verifyMockCloud(app, worker) {
     const cancelled = await app.evaluate(() => globalThis.qaPendingRequest);
     assert.equal(cancelled.success, false);
     assert.match(cancelled.error, /cancel|abort/i);
+
+    const originalDraft = 'Write a draft about the Moon';
+    const revisedDraft = 'Keep this new draft about Jupiter';
+    await chat.locator(editor).fill(originalDraft);
+    await chat.locator(widget).click();
+    await chat.locator(quickAction).click({ clickCount: 2 });
+    await chat.getByRole('button', { name: 'Cancel', exact: true }).waitFor();
+    await worker.evaluate(() => globalThis.qaCloud.pendingRewrite);
+    await chat.locator(editor).fill(revisedDraft);
+    assert.equal(await worker.evaluate(() => globalThis.qaCloud.requests
+      .filter(call => call.input.userPrompt === 'Write a draft about the Moon').length), 1);
+    await worker.evaluate(() => globalThis.qaCloud.finishRewrite());
+    await chat.getByRole('button', { name: 'Review result', exact: true }).waitFor();
+    assert.equal(await chat.locator(editor).inputValue(), revisedDraft);
   } finally {
     await worker.evaluate(async () => {
       const { originalFetch, originalSettings } = globalThis.qaCloud;
@@ -401,6 +425,9 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await waitForValue(capsulePage, 'textarea', 'Finish a short astronomy lesson');
     assert.equal(await capsulePage.getByRole('textbox', { name: 'Goal', exact: true }).inputValue(),
       'Finish a short astronomy lesson');
+    await capsulePage.getByRole('textbox', { name: 'Next step', exact: true }).fill('Explain why the sky looks blue.');
+    await capsulePage.getByRole('button', { name: 'Save Capsule locally' }).click();
+    await capsulePage.getByText('Capsule saved on this device.').waitFor();
     await capsulePage.close();
     await first.locator(editor).fill(original);
     const result = await enhance(first);
@@ -477,6 +504,10 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await first.locator('#prompter-ai-enhanced-ta').waitFor();
     await waitForValue(first, '#prompter-ai-enhanced-ta');
 
+    await worker.evaluate(async () => {
+      const { prompter_settings } = await chrome.storage.local.get('prompter_settings');
+      await chrome.storage.local.set({ prompter_settings: { ...prompter_settings, quickEnhanceMode: 'replace' } });
+    });
     const fixtures = [
       ['https://gemini.google.com', '<rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea>'],
       ['https://claude.ai', '<div class="ProseMirror" contenteditable="true"></div>'],
@@ -491,17 +522,24 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
       await context.route(`${origin}/**`, (route) => route.fulfill({ contentType: 'text/html', body: html(false, input) }));
       const platform = await context.newPage();
       await platform.goto(origin === 'https://x.com' ? `${origin}/i/grok` : `${origin}/fixture`);
-      const draft = 'Give me a prompt for Antigravity';
-      await platform.locator('textarea, [contenteditable=true]').first().fill(draft);
+      const draft = 'Give me a prompt for Antigravity\nInclude the label “Café”.';
+      const editorSelector = 'textarea, [contenteditable=true]';
+      await platform.locator(editorSelector).first().fill(draft);
       await platform.locator(widget).waitFor();
       assert.equal(await platform.locator('#prompter-ai-widget').count(), 1, origin);
-      assert.match((await enhance(platform)).text, /antigravity/i, origin);
+      await platform.locator(widget).click();
+      await platform.locator(quickAction).click();
+      await platform.getByRole('button', { name: 'Undo', exact: true }).waitFor();
+      const result = await platform.locator(editorSelector).first().evaluate(node => node.value ?? node.innerText);
+      assert.ok(result.startsWith(draft) && result.length > draft.length, origin);
+      await platform.getByRole('button', { name: 'Undo', exact: true }).click();
+      await waitForValue(platform, editorSelector, draft);
       await platform.close();
     }
     const metrics = Object.fromEntries((await pageMetrics.send('Performance.getMetrics')).metrics
       .map(({ name, value }) => [name, value]));
     t.diagnostic(`Chat fixture renderer: ${(metrics.JSHeapUsedSize / 1024 / 1024).toFixed(1)} MiB used JS heap, ${Math.round(metrics.TaskDuration * 1000)} ms accumulated main-thread task time`);
-    await verifyMockCloud(app, worker);
+    await verifyMockCloud(app, worker, first);
     assert.deepEqual(errors, [], 'no uncaught page or extension console errors');
 
     const persisted = await worker.evaluate(() =>
