@@ -20,6 +20,7 @@ const SettingsContext = createContext<SettingsContextValue>({
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const settingsRef = useRef(DEFAULT_SETTINGS);
+  const settingsRevision = useRef(0);
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
@@ -46,10 +47,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [settings.theme]);
 
   const updateSettings = useCallback(async (partial: Partial<UserSettings>) => {
+    const revision = ++settingsRevision.current;
     const updated = { ...settingsRef.current, ...partial };
     settingsRef.current = updated;
     setSettings(updated);
-    await storage.saveSettings(updated);
+    const saved = await storage.updateSettings(partial);
+    if (settingsRevision.current === revision) {
+      settingsRef.current = saved;
+      setSettings(saved);
+    }
   }, []);
 
   return (
