@@ -17,14 +17,14 @@ const quickAction = '#prompter-ai-ws-enhance';
 const original = 'Build a React dashboard';
 const alternate = 'Write a professional email';
 
-function html(rich, inputMarkup) {
+function html(rich, inputMarkup, legacy = '') {
   const input = inputMarkup ?? (rich
     ? '<div id="prompt-textarea" role="textbox" contenteditable="true"></div>'
     : '<textarea id="prompt-textarea"></textarea>');
   return `<!doctype html><html><head><title>Prompter fixture</title></head><body>
     <main><article data-message-author-role="user">
       <p class="whitespace-pre-wrap">Fixture-specific visible discussion about accessibility.</p>
-    </article>${input}</main>
+    </article>${input}</main>${legacy}
     <script>
       document.addEventListener('input', (event) => {
         if (event.target.id === 'prompt-textarea') {
@@ -369,10 +369,13 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await app.setViewportSize({ width: 1280, height: 720 });
     await app.getByRole('button', { name: 'Expand navigation' }).filter({ visible: true }).click();
 
-    await context.route(`${fixture}/**`, (route) => route.fulfill({
-      contentType: 'text/html',
-      body: html(new URL(route.request().url()).pathname.endsWith('/rich')),
-    }));
+    await context.route(`${fixture}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const legacy = path.endsWith('/legacy')
+        ? '<div id="pf-widget" style="position:fixed;right:20px;bottom:20px;height:50px;width:50px;z-index:2147483645"><button id="pf-main-widget-btn">Older widget</button></div>'
+        : '';
+      return route.fulfill({ contentType: 'text/html', body: html(path.endsWith('/rich'), undefined, legacy) });
+    });
     const first = await context.newPage();
     const pageMetrics = await context.newCDPSession(first);
     await pageMetrics.send('Performance.enable');
@@ -385,13 +388,7 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
       const { prompter_settings } = await chrome.storage.local.get('prompter_settings');
       await chrome.storage.local.set({ prompter_settings: { ...prompter_settings, quickEnhanceMode: 'preview' } });
     });
-    await first.evaluate(() => {
-      const legacy = document.createElement('div');
-      legacy.id = 'pf-widget';
-      legacy.style.cssText = 'position:fixed;right:20px;bottom:20px;height:50px;width:50px;z-index:2147483645';
-      legacy.innerHTML = '<button id="pf-main-widget-btn">Older widget</button>';
-      document.body.append(legacy);
-    });
+    await first.goto(`${fixture}/c/legacy`);
     const activeWidget = first.locator('#prompter-ai-widget');
     assert.equal(await activeWidget.getAttribute('data-prompter-version'), version);
     assert.equal(await first.locator('#pf-main-widget-btn').count(), 1, 'older widget is left alone');
