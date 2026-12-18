@@ -46,7 +46,7 @@ async function enhance(page) {
   const start = performance.now();
   await page.locator(widget).click();
   await page.locator(quickAction).click();
-  const result = page.locator('#prompter-ai-enhanced-ta');
+  const result = page.locator('#prompter-ai-panel.prompter-ai-open:not([inert]) #prompter-ai-enhanced-ta');
   await result.waitFor({ state: 'visible' });
   await waitForValue(page, '#prompter-ai-enhanced-ta');
   return { elapsed: Math.round(performance.now() - start), text: await result.inputValue() };
@@ -501,8 +501,9 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await first.locator(quickAction).click();
     await first.locator('#prompter-ai-interview-skip').waitFor();
     await first.locator('#prompter-ai-interview-skip').click();
-    await first.locator('#prompter-ai-enhanced-ta').waitFor();
+    await first.locator('#prompter-ai-panel.prompter-ai-open:not([inert]) #prompter-ai-enhanced-ta').waitFor();
     await waitForValue(first, '#prompter-ai-enhanced-ta');
+    await first.locator('#prompter-ai-close-btn').click();
 
     await worker.evaluate(async () => {
       const { prompter_settings } = await chrome.storage.local.get('prompter_settings');
