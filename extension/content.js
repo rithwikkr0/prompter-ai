@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  if (window.__prompterAIWidgetLoaded) return;
+  if (window.top !== window || window.__prompterAIWidgetLoaded) return;
   window.__prompterAIWidgetLoaded = true;
 
   // ─── Persistent Panel State ─────────────────────────────────────────────────
@@ -84,6 +84,7 @@
   var platformKey = Object.keys(PLATFORMS).find(function (k) { return hostname === k; });
   if (!platformKey) return;
   var PLAT = PLATFORMS[platformKey];
+  var editorRevisions = new WeakMap();
 
   // ─── Input Utilities ────────────────────────────────────────────────────────
 
@@ -118,13 +119,10 @@
     return el.isContentEditable ? el.innerText : el.value;
   }
 
-  function getPromptText() {
-    return readDraft(findInput()).trim() || window.getSelection()?.toString().trim() || '';
-  }
-
-  function setPromptText(el, text) {
-    if (!el?.isConnected) return false;
-    el.focus();
+  function setPromptText(el, text, exact) {
+    if (!el?.isConnected || el.querySelector('[contenteditable="false"], [data-testid*="attachment"], [data-testid="file-chip"]')) return false;
+    el.focus({ preventScroll: true });
+    if (!el.isConnected || document.activeElement !== el) return false;
     if (!el.isContentEditable) {
       var prototype = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
       var setter = Object.getOwnPropertyDescriptor(prototype, 'value').set;
@@ -152,6 +150,7 @@
         selection.collapseToEnd();
       }
     }
+    if (exact) return readDraft(el) === text;
     var actual = readDraft(el).trim().replace(/\r/g, '');
     var expected = text.trim().replace(/\r/g, '');
     if (actual === expected) return true;
@@ -203,37 +202,8 @@
     return parts.join('\n\n').slice(0, 12000);
   }
 
-  // ─── Notification (top-center, non-blocking) ────────────────────────────────
-  var _notif = null;
-  function showToast(msg, type) {
-    type = type || 'info';
-    if (_notif && _notif.parentNode) _notif.remove();
-    var c = { info: '#4285F4', success: '#34A853', error: '#EA4335', loading: '#9333EA' };
-    var ic = { info: 'ℹ️', success: '✅', error: '❌', loading: '⌛' };
-    var d = document.createElement('div');
-    d.id = 'prompter-ai-toast';
-    d.setAttribute('style', 'position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:2147483647;' +
-      'background:rgba(8,14,30,0.97);color:#f8fafc;padding:9px 18px;border-radius:50px;' +
-      'font-family:Inter,system-ui,sans-serif;font-size:13px;font-weight:500;' +
-      'box-shadow:0 8px 32px rgba(0,0,0,0.5);border:1px solid ' + (c[type] || c.info) + '44;' +
-      'display:flex;align-items:center;gap:8px;' +
-      'animation:pfToastIn 0.25s cubic-bezier(0.34,1.56,0.64,1)');
-    d.innerHTML = '<style>@keyframes pfToastIn{from{opacity:0;transform:translateX(-50%) scale(0.9)}to{opacity:1;transform:translateX(-50%) scale(1)}}</style>' +
-      ic[type] + ' ' + _esc(msg);
-    document.body.appendChild(d);
-    _notif = d;
-    if (type !== 'loading') {
-      setTimeout(function () {
-        if (d.parentNode) {
-          d.style.transition = 'opacity 0.2s, transform 0.2s';
-          d.style.opacity = '0';
-          d.style.transform = 'translateX(-50%) scale(0.92)';
-          setTimeout(function () { if (d.parentNode) d.remove(); }, 210);
-        }
-        if (_notif === d) _notif = null;
-      }, 3200);
-    }
-    return d;
+  function showToast(message, type) {
+    compactStatus(message, [], type === 'error' ? 6500 : 3500);
   }
 
   // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -386,7 +356,7 @@
   var _diffView = null; // diff overlay div
 
   function ownedElement(id) {
-    return _panel?.querySelector('#' + id) || _widget?.querySelector('#' + id);
+    return _panel?.querySelector('#' + id) || _widget?.shadowRoot?.querySelector('#' + id);
   }
 
   var panelStyle;
@@ -625,6 +595,7 @@
       _panel.classList.remove('prompter-ai-open');
       _panel.inert = true;
     }
+    _widget?.classList.remove('prompter-ai-panel-open');
     S.panelOpen = false;
   }
 
@@ -781,25 +752,47 @@
   }
 
   // ─── Panel Actions ───────────────────────────────────────────────────────────
+  function currentTarget(source) {
+    var input = source?.input;
+    return source?.url === location.href && input?.isConnected && visible(input) &&
+      !input.disabled && !input.readOnly && readDraft(input) === source.draft &&
+      (editorRevisions.get(input) || 0) === source.revision ? input : null;
+  }
+
+  function insertDraft(input, text, previous, exact) {
+    try {
+      if (setPromptText(input, text, exact)) return true;
+      if (input.isConnected && readDraft(input) !== previous) setPromptText(input, previous);
+    } catch {
+      if (input.isConnected && readDraft(input) !== previous) {
+        try { setPromptText(input, previous); } catch { /* the host editor rejected the write */ }
+      }
+    }
+    return false;
+  }
+
+  function rememberUndo(input, draft) {
+    S.undo = { input: input, draft: draft, inserted: readDraft(input), url: location.href,
+      revision: editorRevisions.get(input) || 0 };
+    var undoButton = ownedElement('prompter-ai-undo-btn');
+    if (undoButton) undoButton.disabled = false;
+  }
+
   function _replacePrompt(event) {
     if (!event.isTrusted || !S.target || S.target.url !== location.href) return;
     var text = _enhTA?.value.trim();
     if (!text) return showToast('No enhanced prompt to insert', 'error');
-    var input = findInput();
-    if (!input || readDraft(input) !== S.target.draft ||
-        (S.target.input && S.target.input.isConnected && input !== S.target.input)) {
+    var input = currentTarget(S.target);
+    if (!input) {
       showToast('The draft changed. Copy the result or enhance the current draft again.', 'error');
       return;
     }
     var previous = readDraft(input);
-    try {
-      if (!setPromptText(input, text)) throw new Error();
-    } catch {
+    if (!insertDraft(input, text, previous)) {
       showToast('Direct insert is unavailable. Use Copy to keep the result.', 'error');
       return;
     }
-    S.undo = { input: input, draft: previous, inserted: readDraft(input), url: location.href };
-    ownedElement('prompter-ai-undo-btn').disabled = false;
+    rememberUndo(input, previous);
     showToast('Prompt replaced', 'success');
     send({ type: 'RECORD_ANALYTICS', platform: PLAT.name, improved: true, action: S.action,
       provider: S.lastResult.engine, category: S.lastResult.intent.category,
@@ -809,14 +802,15 @@
   function _undoReplacement(event) {
     if (!event.isTrusted || !S.undo) return;
     var undo = S.undo;
-    if (undo.url !== location.href || !undo.input.isConnected || readDraft(undo.input) !== undo.inserted) {
-      showToast('The draft changed after replacement.', 'error');
+    if (!currentTarget({ ...undo, draft: undo.inserted })) {
+      compactStatus('Draft changed after replacement.', [], 5000);
       return;
     }
-    if (setPromptText(undo.input, undo.draft)) {
+    if (insertDraft(undo.input, undo.draft, undo.inserted, true)) {
       S.undo = null;
-      ownedElement('prompter-ai-undo-btn').disabled = true;
-      showToast('Original draft restored', 'success');
+      var undoButton = ownedElement('prompter-ai-undo-btn');
+      if (undoButton) undoButton.disabled = true;
+      compactStatus('Original draft restored', [], 3500);
     }
   }
 
@@ -1226,7 +1220,78 @@
     }
     S.source = null;
     _updateWidgetState('idle');
-    if (_panel) _setView(S.lastResult ? 'result' : 'idle');
+    if (_panel?.isConnected) _setView(S.lastResult ? 'result' : 'idle');
+  }
+
+  function cancelQuick() {
+    _cancelRequest();
+    compactStatus('Enhancement canceled', [], 3500);
+  }
+
+  function retryQuick(error) {
+    var retry = _retry;
+    compactStatus(error, retry ? [['Retry', () => _enhance(retry.action, retry.textOverride)]] : [], 8000);
+  }
+
+  function clarifyQuick(source, result) {
+    var details = compactStatus('One detail can improve this prompt.', [
+      ['Skip', () => _presentResult(source, result, false)],
+      ['Enhance anyway', () => _doEnhance(source, '', false, true)],
+      ['Cancel', cancelQuick],
+    ]);
+    if (!details) return;
+    var answers = [];
+    for (var question of result.interviewQuestions.slice(0, 3)) {
+      if (typeof question.question !== 'string' || !Array.isArray(question.options)) continue;
+      var field = document.createElement('fieldset');
+      var summary = document.createElement('legend');
+      summary.textContent = question.question;
+      field.append(summary);
+      var answer = document.createElement('input');
+      answer.type = 'text';
+      answer.maxLength = 1000;
+      answer.placeholder = 'Custom answer';
+      answer.setAttribute('aria-label', 'Custom answer');
+      answers.push({ question: question.question, answer: answer });
+      for (var option of question.options.slice(0, 4)) {
+        if (typeof option !== 'string') continue;
+        var button = quickButton(option, ((value, input) => () => { input.value = value; })(option, answer));
+        field.append(button);
+      }
+      field.append(answer);
+      details.append(field);
+    }
+    details.append(quickButton('Enhance with answers', () => {
+      var preferences = answers.filter(({ answer }) => answer.value.trim())
+        .map(({ question, answer }) => question + ' ' + answer.value.trim()).join('\n');
+      _doEnhance(source, preferences ? '\n\n' + preferences : '', !!preferences, true);
+    }));
+  }
+
+  function collectContext(source, selection) {
+    source.context = '';
+    if (source.contextMode === 'manual') {
+      var details = compactStatus('Add context for this enhancement.', [
+        ['Continue', () => {
+          source.context = field.value.trim();
+          if (source.context) source.contextLabel = 'Manual context';
+          _doEnhance(source, '', false, false);
+        }],
+        ['Cancel', cancelQuick],
+      ]);
+      if (!details) { _cancelRequest(); return; }
+      var field = document.createElement('textarea');
+      field.maxLength = 12000;
+      field.value = selection === source.prompt ? '' : selection;
+      field.setAttribute('aria-label', 'Manual context');
+      details.append(field);
+      return;
+    }
+    if (source.contextMode !== 'prompt_only') {
+      source.context = getConversationContext(source.contextMode, source.prompt, selection);
+      if (source.context) source.contextLabel = 'Visible chat context (may be partial)';
+    }
+    _doEnhance(source, '', false, false);
   }
 
   async function _enhance(action, textOverride) {
@@ -1236,39 +1301,32 @@
     var selection = window.getSelection()?.toString().trim() || '';
     var prompt = (textOverride || draft || selection).trim();
     if (!prompt) {
-      showToast('Type or select a prompt first', 'error');
-      _openPanel();
+      compactStatus('No prompt found. Type a draft first.', [], 5000);
       return;
     }
     if (prompt.length > 19000) {
-      showToast('Shorten the prompt to 19,000 characters or less.', 'error');
+      compactStatus('Shorten the prompt to 19,000 characters or less.', [], 6000);
       return;
     }
-    var source = { url: location.href, input: input, draft: draft, prompt: prompt, action: action || 'enhance' };
+    var source = { url: location.href, input: input, draft: draft, prompt: prompt, action: action || 'enhance',
+      revision: editorRevisions.get(input) || 0 };
     var preparation = { id: null };
     _pending = preparation;
     S.source = source;
     _retry = { action: source.action, textOverride: textOverride };
+    compactStatus('Enhancing…', [['Cancel', cancelQuick]]);
     try {
       var settings = await send({ type: 'GET_WIDGET_SETTINGS' });
       if (_pending !== preparation || location.href !== source.url) return;
+      refreshWidgetTheme(settings);
       source.useMemory = settings.useMemory;
-      source.contextMode = settings.contextMode;
-      source.context = '';
-      if (settings.contextMode === 'manual') {
-        var manual = window.prompt('Manual context for this enhancement', selection === prompt ? '' : selection);
-        if (manual === null) { _cancelRequest(); return; }
-        source.context = manual.trim().slice(0, 12000);
-        if (source.context) source.contextLabel = 'Manual context';
-      } else if (settings.contextMode !== 'prompt_only') {
-        source.context = getConversationContext(settings.contextMode, prompt, selection);
-        if (source.context) source.contextLabel = 'Visible chat context (may be partial)';
-      }
-      _doEnhance(source, '', false, false);
+      source.contextMode = settings.contextMode || 'prompt_only';
+      source.quick = source.action === 'enhance' && settings.quickEnhanceMode !== 'preview';
+      collectContext(source, selection);
     } catch (error) {
       if (_pending !== preparation || location.href !== source.url) return;
       _pending = null;
-      _showError(error.message);
+      retryQuick(error.message);
     }
   }
 
@@ -1277,7 +1335,11 @@
     var request = { id: crypto.randomUUID() };
     _pending = request;
     _updateWidgetState('loading');
-    _showLoading(source.action === 'analyze' ? 'Analyzing prompt…' : 'Enhancing prompt…');
+    if (source.quick) compactStatus('Enhancing…', [['Cancel', cancelQuick]]);
+    else {
+      clearCompactStatus();
+      _showLoading(source.action === 'analyze' ? 'Analyzing prompt…' : 'Enhancing prompt…');
+    }
     try {
       var reply = await send({
         type: 'GET_ENHANCEMENT', requestId: request.id, action: source.action,
@@ -1287,13 +1349,27 @@
       });
       if (_pending !== request || source.url !== location.href) return;
       var result = reply.result;
+      var enhancedPrompt = typeof result?.enhancedPrompt === 'string' ? result.enhancedPrompt.trim() : '';
+      enhancedPrompt = enhancedPrompt.replace(/^(?:here(?: is|'s) (?:your |the )?(?:enhanced|rewritten) prompt|enhanced prompt)\s*:\s*/i, '');
+      if (!source.prompt.startsWith('```')) {
+        enhancedPrompt = enhancedPrompt.replace(/^```(?:markdown|text)?[\t ]*\r?\n([\s\S]+)\r?\n```$/i, '$1').trim();
+      }
+      if (!enhancedPrompt || !result.intent?.category || (enhancedPrompt !== source.prompt &&
+          /^(?:\{\s*"(?:enhancedPrompt|error)"|Error:\s)/.test(enhancedPrompt))) {
+        throw new Error('Unable to enhance. The result was incomplete.');
+      }
+      result = { ...result, enhancedPrompt: enhancedPrompt };
       if (!skipInterview && result.interviewQuestions?.length && source.action !== 'analyze') {
-        _showInterview(result.interviewQuestions, source.prompt, source.action, result.intent.category, source, result);
+        if (source.quick) clarifyQuick(source, result);
+        else _showInterview(result.interviewQuestions, source.prompt, source.action, result.intent.category, source, result);
       } else {
         _presentResult(source, result, interviewUsed);
       }
     } catch (error) {
-      if (_pending === request && source.url === location.href) _showError(error.message);
+      if (_pending === request && source.url === location.href) {
+        if (source.quick) retryQuick(error.message);
+        else _showError(error.message);
+      }
     } finally {
       if (_pending === request) {
         _pending = null;
@@ -1303,6 +1379,7 @@
   }
 
   function _presentResult(source, result, interviewUsed) {
+    if (source.url !== location.href || S.source !== source) return;
     S.lastOriginal = source.prompt;
     S.lastResult = result;
     S.isFavorite = false;
@@ -1310,193 +1387,251 @@
     S.action = source.action;
     S.target = source;
     S.contextLabel = source.contextLabel;
-    _showResult(result);
+    var improved = false;
+    if (!source.quick) {
+      _showResult(result);
+    } else {
+      var target = currentTarget(source);
+      var focused = document.activeElement;
+      if (focused !== target && focused !== _widget &&
+          (focused?.isContentEditable || focused?.matches('input, textarea'))) target = null;
+      var review = [['Review result', () => _showResult(S.lastResult)]];
+      if (!target) {
+        compactStatus(source.input ? 'Draft changed' : 'Result ready', review, 12000);
+      } else if (result.enhancedPrompt === source.draft.trim()) {
+        compactStatus('Draft unchanged', review, 6000);
+      } else if (insertDraft(target, result.enhancedPrompt, source.draft)) {
+        improved = true;
+        rememberUndo(target, source.draft);
+        compactStatus('Enhanced', [['Undo', _undoReplacement]], 20000);
+      } else {
+        compactStatus('Direct insert is unavailable', review, 12000);
+      }
+    }
     _doSaveHistory(false, true);
     send({ type: 'INCREMENT_BADGE' }).catch(function () {});
     send({
       type: 'RECORD_ANALYTICS', platform: PLAT.name, provider: result.engine,
       action: source.action, category: result.intent.category, qualityScore: result.qualityScore,
-      improved: false, interviewUsed: interviewUsed,
+      improved: improved, interviewUsed: interviewUsed,
     }).catch(function () {});
   }
 
   // ─── Floating Widget ─────────────────────────────────────────────────────────
   var _widget = null;
+  var _statusTimer;
+  var _expanded = false;
+
+  function setExpanded(expanded) {
+    _expanded = expanded;
+    var actions = ownedElement('prompter-ai-widget-subs');
+    if (!actions) return;
+    actions.hidden = !expanded;
+    if (!expanded) actions.querySelector('details').open = false;
+    ownedElement('prompter-ai-main-widget-btn').setAttribute('aria-expanded', String(expanded));
+    if (expanded) positionCapsule();
+  }
+
+  function clearCompactStatus() {
+    clearTimeout(_statusTimer);
+    var status = ownedElement('prompter-ai-quick-feedback');
+    if (!status) return;
+    status.hidden = true;
+    ownedElement('prompter-ai-quick-details').replaceChildren();
+    ownedElement('prompter-ai-quick-actions').replaceChildren();
+    ownedElement('prompter-ai-quick-status').textContent = '';
+  }
+
+  function quickButton(label, run) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', (event) => { if (event.isTrusted) run(event); });
+    return button;
+  }
+
+  function compactStatus(label, actions, timeout) {
+    clearTimeout(_statusTimer);
+    var feedback = ownedElement('prompter-ai-quick-feedback');
+    if (!feedback) return null;
+    var details = ownedElement('prompter-ai-quick-details');
+    details.replaceChildren();
+    ownedElement('prompter-ai-quick-actions').replaceChildren(...actions.map(([caption, run]) => quickButton(caption, run)));
+    feedback.hidden = false;
+    ownedElement('prompter-ai-quick-status').textContent = label;
+    positionCapsule();
+    if (timeout) _statusTimer = setTimeout(clearCompactStatus, timeout);
+    return details;
+  }
+
+  function positionCapsule() {
+    if (!_widget) return;
+    var rect = _widget.getBoundingClientRect();
+    var width = Math.min(276, innerWidth - 16);
+    var preferred = rect.left + rect.width / 2 > innerWidth / 2 ? rect.right - width : rect.left;
+    var left = Math.max(8, Math.min(preferred, innerWidth - width - 8));
+    _widget.style.setProperty('--pa-stack-offset', (left - rect.left) + 'px');
+    _widget.dataset.expandY = rect.top > (innerHeight - rect.bottom) ? 'up' : 'down';
+    var room = (_widget.dataset.expandY === 'up' ? rect.top : innerHeight - rect.bottom) - 12;
+    _widget.style.setProperty('--pa-room', Math.max(65, room) + 'px');
+  }
 
   function _buildWidget() {
     if (_widget?.isConnected || !document.body) return;
-    _injectCSS();
-    var CSS = '' +
-      '<style>' +
-      '@keyframes pfWPulse{0%,100%{box-shadow:0 4px 20px rgba(66,133,244,0.4),0 0 0 0 rgba(66,133,244,0.15)}' +
-      '60%{box-shadow:0 4px 20px rgba(66,133,244,0.4),0 0 0 8px rgba(66,133,244,0)}}' +
-      '@keyframes pfWSpin{to{transform:rotate(360deg)}}' +
-      '#prompter-ai-widget{position:fixed;bottom:20px;right:20px;z-index:2147483645;' +
-      'display:flex;flex-direction:column;align-items:flex-end;gap:7px;' +
-      'font-family:Inter,system-ui,sans-serif;cursor:grab}' +
-      'body:has(> #pf-widget) > #prompter-ai-widget:not(.prompter-ai-custom-position){bottom:78px}' +
-      '#prompter-ai-widget:active{cursor:grabbing}' +
-      '@media (min-width:520px){#prompter-ai-widget.prompter-ai-panel-open:not(.prompter-ai-custom-position){right:410px}}' +
-      '#prompter-ai-widget-subs{display:flex;flex-direction:column;gap:5px;align-items:flex-end;' +
-      'opacity:0;transform:translateY(10px) scale(0.97);pointer-events:none;' +
-      'transition:opacity 0.2s,transform 0.2s cubic-bezier(0.34,1.56,0.64,1)}' +
-      '#prompter-ai-widget-subs.prompter-ai-xs-open{opacity:1;transform:none;pointer-events:auto}' +
-      '.prompter-ai-ws-btn{background:var(--pa-surface);color:var(--pa-muted);' +
-      'border:1px solid var(--pa-border);padding:6px 13px;border-radius:9px;' +
-      'font-size:11px;font-weight:600;cursor:pointer;backdrop-filter:blur(20px);' +
-      'transition:all 0.15s;white-space:nowrap;font-family:inherit}' +
-      '.prompter-ai-ws-btn:hover{background:var(--pa-input);color:var(--pa-text);border-color:rgba(255,255,255,0.2)}' +
-      '#prompter-ai-main-widget-btn{width:50px;height:50px;border-radius:14px;border:none;' +
-      'background:linear-gradient(135deg,#4285F4,#9333EA);color:#fff;font-size:20px;' +
-      'cursor:pointer;animation:pfWPulse 3.5s infinite;' +
-      'transition:transform 0.2s,filter 0.2s;' +
-      'display:flex;align-items:center;justify-content:center;position:relative}' +
-      '#prompter-ai-main-widget-btn:hover{transform:translateY(-2px) scale(1.06);filter:brightness(1.15)}' +
-      '</style>';
-
+    for (var stale of document.querySelectorAll('#prompter-ai-widget[data-prompter-version]')) {
+      if (stale.shadowRoot?.querySelector('#prompter-ai-main-widget-btn') ||
+          stale.querySelector('#prompter-ai-main-widget-btn')) stale.remove();
+    }
     _widget = document.createElement('div');
     _widget.id = 'prompter-ai-widget';
-    _widget.dataset.prompterVersion = chrome.runtime.getManifest().version;
+    try {
+      _widget.dataset.prompterVersion = chrome.runtime.getManifest().version;
+    } catch {
+      return;
+    }
     applyWidgetTheme();
-    _widget.innerHTML = CSS +
-      '<div id="prompter-ai-widget-subs" inert>' +
-        '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-analyze">🔍 Analyze</button>' +
-        '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-rewrite">🔄 Rewrite</button>' +
-        '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-templates">🗂️ Templates</button>' +
-        '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-capsule">Capsule</button>' +
-        '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-settings">⚙️ Settings</button>' +
-        '<button class="prompter-ai-ws-btn" id="prompter-ai-ws-panel" ' +
-          'style="background:rgba(66,133,244,0.12);border-color:rgba(66,133,244,0.25);color:var(--pa-accent)">' +
-          '📊 Assistant Panel</button>' +
-      '</div>' +
-      '<button id="prompter-ai-main-widget-btn" aria-label="Enhance prompt or open Prompter AI actions" aria-controls="prompter-ai-widget-subs" aria-expanded="false" title="Enhance Prompt — Ctrl+Shift+E">' +
-        '<span style="font-size:8px;position:absolute;top:2px;opacity:0.35">⠿</span>' +
-        '<span id="prompter-ai-wi">✨</span>' +
-      '</button>';
-
-    document.body.appendChild(_widget);
-    _widget.style.display = 'flex';
-
-    // Restore saved widget coordinates
     var widget = _widget;
+    var root = widget.attachShadow({ mode: 'open' });
+    root.innerHTML = `
+      <style>
+        :host{all:initial;position:fixed;bottom:20px;right:20px;z-index:2147483647;width:44px;height:44px;
+          font:13px Inter,system-ui,sans-serif;color-scheme:dark;color:var(--pa-text);--pa-surface:#101827;
+          --pa-input:#182336;--pa-text:#edf3ff;--pa-border:#42516a;--pa-accent:#9dc7ff}
+        :host([data-prompter-theme=light]){color-scheme:light;--pa-surface:#f7faff;--pa-input:#edf2fa;
+          --pa-text:#17253c;--pa-border:#a6b5ca;--pa-accent:#174d9d}
+        @media(min-width:520px){:host(.prompter-ai-panel-open:not(.prompter-ai-custom-position)){right:404px}}
+        *{box-sizing:border-box}
+        [hidden]{display:none!important}
+        button,summary{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+        button:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible{
+          outline:2px solid var(--pa-accent);outline-offset:2px}
+        button:disabled{opacity:.55;cursor:wait}
+        #prompter-ai-main-widget-btn{display:grid;place-items:center;width:100%;height:100%;border:0;border-radius:13px;
+          color:white;background:linear-gradient(135deg,#4285f4,#9333ea);box-shadow:0 3px 10px #4285f460;
+          font-size:19px;touch-action:none}
+        #prompter-ai-main-widget-btn:hover{filter:brightness(1.12)}
+        #prompter-ai-quick-stack{position:absolute;left:var(--pa-stack-offset,0);bottom:calc(100% + 6px);display:grid;gap:4px;
+          width:min(276px,calc(100vw - 16px));max-height:var(--pa-room,50vh);overflow:auto;overscroll-behavior:contain;
+          border-radius:12px}
+        :host([data-expand-y=down]) #prompter-ai-quick-stack{bottom:auto;top:calc(100% + 6px)}
+        #prompter-ai-widget-subs,#prompter-ai-quick-feedback{padding:6px;display:flex;flex-wrap:wrap;gap:5px;
+          background:var(--pa-surface);border:1px solid var(--pa-border);border-radius:12px}
+        #prompter-ai-quick-status,#prompter-ai-quick-details,#prompter-ai-quick-actions{width:100%;overflow-wrap:anywhere}
+        #prompter-ai-quick-status{padding:3px;font-weight:600}
+        #prompter-ai-quick-details:empty,#prompter-ai-quick-actions:empty{display:none}
+        #prompter-ai-quick-actions{display:flex;gap:5px;flex-wrap:wrap}
+        #prompter-ai-quick-details fieldset{margin:0 0 5px;padding:4px;border:1px solid var(--pa-border);border-radius:6px;min-width:0}
+        #prompter-ai-quick-details input,#prompter-ai-quick-details textarea{display:block;color:inherit;background:var(--pa-input);
+          font:inherit;border:1px solid var(--pa-border);border-radius:6px;padding:5px 6px;margin:5px 0;width:100%}
+        #prompter-ai-quick-details textarea{resize:vertical;min-height:42px}
+        #prompter-ai-quick-details fieldset button{margin:2px}
+        #prompter-ai-quick-stack button,summary{border:1px solid var(--pa-border);border-radius:7px;
+          background:var(--pa-input);padding:5px 7px;font-weight:550;font-size:12px;text-align:start}
+        #prompter-ai-quick-stack button:hover,summary:hover{color:var(--pa-accent)}
+        #prompter-ai-ws-enhance{color:var(--pa-accent)}
+        details{width:100%} details button{margin:4px 4px 0 0}
+        @keyframes pfWSpin{to{transform:rotate(360deg)}}
+        @media(prefers-reduced-motion:reduce){#prompter-ai-wi{animation:none!important}}
+      </style>
+      <div id="prompter-ai-quick-stack">
+        <div id="prompter-ai-quick-feedback" hidden>
+          <span id="prompter-ai-quick-status" role="status"></span>
+          <div id="prompter-ai-quick-details"></div>
+          <div id="prompter-ai-quick-actions"></div>
+        </div>
+        <div id="prompter-ai-widget-subs" role="group" aria-label="Prompter AI actions" hidden>
+          <button type="button" id="prompter-ai-ws-enhance">Enhance</button>
+          <button type="button" id="prompter-ai-ws-templates">Templates</button>
+          <button type="button" id="prompter-ai-ws-capsule">Capsule</button>
+          <button type="button" id="prompter-ai-ws-panel">Open Sidebar</button>
+          <details><summary>More</summary>
+            <button type="button" id="prompter-ai-ws-analyze">Analyze</button>
+            <button type="button" id="prompter-ai-ws-rewrite">Rewrite</button>
+            <button type="button" id="prompter-ai-ws-settings">Settings</button>
+          </details>
+        </div>
+      </div>
+      <button type="button" id="prompter-ai-main-widget-btn" aria-label="Prompter AI actions"
+        aria-controls="prompter-ai-widget-subs" aria-expanded="false" title="Prompter AI actions">
+        <span id="prompter-ai-wi" aria-hidden="true">✨</span>
+      </button>`;
+    if (document.getElementById('pf-widget')) widget.style.bottom = '78px';
+    document.body.appendChild(widget);
+    _expanded = false;
+    positionCapsule();
     send({ type: 'GET_WIDGET_SETTINGS' }).then(function (response) {
+      if (widget !== _widget) return;
       refreshWidgetTheme(response);
       var pos = response.position;
-      if (widget === _widget && pos && Number.isFinite(pos.top) && Number.isFinite(pos.left)) {
-        positionWidget(pos.left, pos.top);
-      }
+      if (pos && Number.isFinite(pos.top) && Number.isFinite(pos.left)) positionWidget(pos.left, pos.top);
     }).catch(function () {});
 
+    // Retain focus in the chat editor for pointer actions. Keyboard activation
+    // continues to use normal Tab and button focus behavior.
+    root.addEventListener('mousedown', (event) => {
+      if (event.button === 0 && event.target.closest('button, summary')) event.preventDefault();
+    });
+
     var mainBtn = ownedElement('prompter-ai-main-widget-btn');
-    var subsEl  = ownedElement('prompter-ai-widget-subs');
-    var _expanded = false;
-
-    function toggleSubs() {
-      _expanded = !_expanded;
-      if (_expanded) send({ type: 'GET_WIDGET_SETTINGS' }).then(refreshWidgetTheme).catch(function () {});
-      subsEl.classList.toggle('prompter-ai-xs-open', _expanded);
-      subsEl.inert = !_expanded;
-      mainBtn.setAttribute('aria-expanded', String(_expanded));
-    }
-
-    var isDragging = false;
-    var startX, startY, initialLeft, initialTop;
-
-    // Draggable behavior on mousedown
-    mainBtn.addEventListener('mousedown', function (e) {
-      if (!e.isTrusted || e.button !== 0) return;
-      isDragging = false;
-      startX = e.clientX;
-      startY = e.clientY;
-      initialLeft = _widget.offsetLeft;
-      initialTop = _widget.offsetTop;
-
-      function onMouseMove(moveEv) {
-        var dx = moveEv.clientX - startX;
-        var dy = moveEv.clientY - startY;
-        if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
-          isDragging = true;
-          if (_widget === widget) positionWidget(initialLeft + dx, initialTop + dy);
-        }
-      }
-
-      function onMouseUp() {
-        window.removeEventListener('mousemove', onMouseMove);
-        window.removeEventListener('mouseup', onMouseUp);
-        if (isDragging && _widget === widget) {
-          send({ type: 'SET_WIDGET_POSITION', top: widget.offsetTop, left: widget.offsetLeft }).catch(function () {});
-        }
-      }
-
-      window.addEventListener('mousemove', onMouseMove);
-      window.addEventListener('mouseup', onMouseUp);
+    var drag;
+    var suppressClick = false;
+    mainBtn.addEventListener('pointerdown', (event) => {
+      if (!event.isTrusted || !event.isPrimary || event.button !== 0) return;
+      suppressClick = false;
+      var rect = widget.getBoundingClientRect();
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top };
+      mainBtn.setPointerCapture(event.pointerId);
     });
-
-    mainBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      if (!e.isTrusted || isDragging && e.detail > 0) return;
-      if (getPromptText()) {
-        if (_expanded) toggleSubs();
-        _enhance('enhance');
-      } else {
-        toggleSubs();
+    mainBtn.addEventListener('pointermove', (event) => {
+      if (!drag || drag.id !== event.pointerId) return;
+      var dx = event.clientX - drag.x;
+      var dy = event.clientY - drag.y;
+      if (suppressClick || dx * dx + dy * dy > 36) {
+        suppressClick = true;
+        positionWidget(drag.left + dx, drag.top + dy);
       }
     });
-
-    mainBtn.addEventListener('contextmenu', function (e) {
-      if (!e.isTrusted) return;
-      e.preventDefault();
-      mainBtn.focus();
-      toggleSubs();
+    mainBtn.addEventListener('pointerup', () => {
+      if (suppressClick) {
+        var rect = widget.getBoundingClientRect();
+        send({ type: 'SET_WIDGET_POSITION', top: rect.top, left: rect.left }).catch(() => {});
+      }
+      drag = null;
     });
-    widget.addEventListener('keydown', function (event) {
-      if (!event.isTrusted) return;
-      if (event.key === 'ArrowDown' && !_expanded) {
+    mainBtn.addEventListener('lostpointercapture', () => { drag = null; });
+    mainBtn.addEventListener('click', (event) => {
+      if (!event.isTrusted || (suppressClick && event.detail > 0)) return;
+      setExpanded(!_expanded);
+    });
+    mainBtn.addEventListener('keydown', (event) => {
+      if (event.isTrusted && event.key === 'ArrowDown') {
         event.preventDefault();
-        toggleSubs();
-        subsEl.querySelector('button')?.focus();
-      } else if (event.key === 'Escape' && _expanded) {
-        toggleSubs();
-        mainBtn.focus();
+        setExpanded(true);
+        ownedElement('prompter-ai-ws-enhance').focus();
       }
     });
 
-    ownedElement('prompter-ai-ws-analyze').addEventListener('click', function (e) {
-      if (!e.isTrusted) return;
-      e.stopPropagation(); toggleSubs(); _enhance('analyze');
-    });
-    ownedElement('prompter-ai-ws-rewrite').addEventListener('click', function (e) {
-      if (!e.isTrusted) return;
-      e.stopPropagation(); toggleSubs(); _enhance('rewrite');
-    });
-    ownedElement('prompter-ai-ws-templates').addEventListener('click', function (e) {
-      if (!e.isTrusted) return;
-      e.stopPropagation(); toggleSubs();
-      chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', route: '/templates' });
-    });
-    ownedElement('prompter-ai-ws-capsule').addEventListener('click', function (e) {
-      if (!e.isTrusted) return;
-      e.stopPropagation();
-      toggleSubs();
-      send({ type: 'OPEN_ROUTE', route: '/capsule' }).catch(function (error) {
-        showToast(error.message, 'error');
+    function action(id, run) {
+      ownedElement('prompter-ai-ws-' + id).addEventListener('click', (event) => {
+        if (!event.isTrusted) return;
+        setExpanded(false);
+        run(event);
       });
+    }
+    function navigate(type, route) {
+      send({ type: type, route: route }).catch((error) => compactStatus(error.message, [], 7000));
+    }
+    action('enhance', (event) => {
+      if (event.detail <= 1) _enhance('enhance');
     });
-    ownedElement('prompter-ai-ws-settings').addEventListener('click', function (e) {
-      if (!e.isTrusted) return;
-      e.stopPropagation(); toggleSubs();
-      chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', route: '/settings' });
-    });
-    ownedElement('prompter-ai-ws-panel').addEventListener('click', function (e) {
-      if (!e.isTrusted) return;
-      e.stopPropagation(); toggleSubs();
-      if (S.panelOpen) _closePanel(); else _openPanel();
-    });
-
-    widget.addEventListener('focusout', function (event) {
-      if (_expanded && !widget.contains(event.relatedTarget)) toggleSubs();
-    });
+    action('analyze', () => _enhance('analyze'));
+    action('rewrite', () => _enhance('rewrite'));
+    action('templates', () => navigate('OPEN_ROUTE', '/templates'));
+    action('capsule', () => navigate('OPEN_ROUTE', '/capsule'));
+    action('settings', () => navigate('OPEN_ROUTE', '/settings'));
+    action('panel', () => navigate('OPEN_SIDEBAR'));
   }
+
 
   function _updateWidgetState(s) {
     var icon = ownedElement('prompter-ai-wi');
@@ -1518,15 +1653,32 @@
     _widget.classList.add('prompter-ai-custom-position');
     var width = _widget.offsetWidth || 48;
     var height = ownedElement('prompter-ai-main-widget-btn')?.offsetHeight || 48;
-    _widget.style.left = Math.max(0, Math.min(left, innerWidth - width)) + 'px';
-    _widget.style.top = Math.max(0, Math.min(top, innerHeight - height)) + 'px';
+    _widget.style.left = Math.max(6, Math.min(left, innerWidth - width - 6)) + 'px';
+    _widget.style.top = Math.max(6, Math.min(top, innerHeight - height - 6)) + 'px';
     _widget.style.bottom = 'auto';
     _widget.style.right = 'auto';
+    positionCapsule();
   }
 
   window.addEventListener('resize', function () {
     if (_widget?.style.left) positionWidget(parseInt(_widget.style.left, 10), parseInt(_widget.style.top, 10));
+    else positionCapsule();
   });
+
+  document.addEventListener('pointerdown', (event) => {
+    if (event.isTrusted && _expanded && !event.composedPath().includes(_widget)) setExpanded(false);
+  }, true);
+  document.addEventListener('keydown', (event) => {
+    if (!event.isTrusted || event.key !== 'Escape' || !_expanded) return;
+    setExpanded(false);
+    if (event.composedPath().includes(_widget)) ownedElement('prompter-ai-main-widget-btn')?.focus();
+  }, true);
+  document.addEventListener('input', (event) => {
+    var editor = event.target;
+    if (editor instanceof HTMLElement && (editor.isContentEditable || ['TEXTAREA', 'INPUT'].includes(editor.tagName))) {
+      editorRevisions.set(editor, (editorRevisions.get(editor) || 0) + 1);
+    }
+  }, true);
 
   // ─── Focus Listener — highlight widget when prompt is focused ────────────────
   document.addEventListener('focus', function (e) {
@@ -1558,6 +1710,8 @@
     if (location.href !== currentUrl) {
       currentUrl = location.href;
       _cancelRequest();
+      clearCompactStatus();
+      setExpanded(false);
       _closePanel();
       _panel?.remove();
       _panel = _enhTA = _diffView = null;

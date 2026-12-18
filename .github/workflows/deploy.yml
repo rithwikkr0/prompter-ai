@@ -27,7 +27,11 @@ jobs:
       - run: npm run build
       - run: npm run package -- -SkipBuild
       - run: npx playwright install --with-deps chromium
+      - name: Fetch published upgrade baseline
+        run: curl --fail --silent --show-error --location --retry 3 https://github.com/rithwikkr0/prompter-ai/releases/download/v2.4.0/Prompter-AI-v2.4.0.zip --output "$RUNNER_TEMP/prompter-baseline-v2.4.0.zip"
       - run: npm run test:browser
+        env:
+          PROMPTER_PREVIOUS_ARCHIVE: ${{ runner.temp }}/prompter-baseline-v2.4.0.zip
       - uses: actions/upload-artifact@v4
         with:
           name: installable-extension

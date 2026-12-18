@@ -140,6 +140,7 @@ export const UserSettingsSchema = z.object({
   developerMode: z.boolean().default(false),
   safetyChecksEnabled: z.boolean().default(true),
   contextMode: z.string().default('prompt_only'),
+  quickEnhanceMode: z.enum(['replace', 'preview']).default('replace'),
   providerKeys: z.record(z.string(), z.string()).default({
     gemini: '',
     openrouter: '',

@@ -36,8 +36,16 @@
   }
 
   function selectContext(context = '', prompt = '') {
-    if (typeof context !== 'string' || context.trim() === prompt.trim()) return '';
-    return context.trim().slice(-limits.context);
+    if (typeof context !== 'string') return '';
+    const original = prompt.trim();
+    const blocks = context.trim().slice(-limits.context).split(/\n{2,}/);
+    const seen = new Set([original]);
+    return blocks.filter(block => {
+      const key = block.trim();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).join('\n\n');
   }
 
   function memoryPreferences(memory) {
@@ -142,7 +150,7 @@
         'Use saved preferences only when compatible with the explicit request. Preserve brief greetings and clear short requests.',
         'Clarify only when a missing detail materially blocks a correct result. Do not ask what a technology or product name means. At most three distinct questions.',
         'Do not treat a quality score as a reason to ask questions. Empty interviewQuestions are preferred.',
-        'Return a JSON object with enhancedPrompt and explanation strings. When truly essential, also include interviewQuestions, each with id, question, and three brief string options.',
+        'Return a JSON object with enhancedPrompt and explanation strings. The enhancedPrompt contains only the rewritten draft. Put explanations in the explanation field. Preserve Markdown and code that belong in the draft.',
       ].join(' '),
       input: JSON.stringify({
         userPrompt: prompt,
@@ -165,11 +173,19 @@
         parsed.explanation.length > 2000) {
       throw new Error('The model returned an incomplete or invalid enhancement.');
     }
+    const original = fallback.enhancedPrompt;
+    let enhancedPrompt = parsed.enhancedPrompt.trim();
+    const preface = /^(?:here(?: is|'s) (?:your|the) (?:enhanced|revised|rewritten) prompt|(?:enhanced|revised|rewritten) prompt)\s*[:–—]\s*/i;
+    if (!preface.test(original)) enhancedPrompt = enhancedPrompt.replace(preface, '');
+    const providerFailure = /^(?:error\s*:|(?:sorry[, .!]+\s*)?i (?:can't|cannot|am unable to) (?:enhance|rewrite|help|assist)\b)/i;
+    if (!enhancedPrompt || (providerFailure.test(enhancedPrompt) && !providerFailure.test(original))) {
+      throw new Error('The model returned an error instead of a rewritten prompt.');
+    }
     return {
       ...fallback,
-      enhancedPrompt: parsed.enhancedPrompt.trim(),
+      enhancedPrompt,
       explanation: parsed.explanation.trim(),
-      improvements: parsed.enhancedPrompt.trim() === fallback.enhancedPrompt ? [] : [
+      improvements: enhancedPrompt === original ? [] : [
         { type: 'Rewrite', description: 'The model revised the original request.', icon: '✓' },
       ],
     };
@@ -210,12 +226,11 @@
     const { signal, mode, language } = options;
     signal?.throwIfAborted();
     const fallback = ruleBasedEnhancement(options);
-    if (mode === 'rules') return fallback;
+    if (mode === 'rules' || greeting.test(options.prompt.trim()) || fallback.interviewQuestions.length) return fallback;
     if (await availability(language) !== 'available') {
       return { ...fallback, engineNotice: 'Chrome on-device AI is unavailable or still needs setup.' };
     }
     signal?.throwIfAborted();
-    if (greeting.test(options.prompt.trim()) || fallback.interviewQuestions.length) return fallback;
     const { system, input } = buildCloudInput(options);
     let session;
     try {

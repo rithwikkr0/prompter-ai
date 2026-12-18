@@ -161,9 +161,10 @@ export async function enhancePrompt(options: Options): Promise<EnhancementResult
     const result = await globalThis.PrompterLocalEngine.enhance(local);
     return { ...result, engineNotice: 'Add a key for the selected cloud provider to use it.' };
   }
+  const fallback = globalThis.PrompterLocalEngine.ruleBasedEnhancement(local);
+  if (fallback.interviewQuestions?.length) return fallback;
   try {
     const raw = await callCloud(provider, key, model, system, input, signal);
-    const fallback = globalThis.PrompterLocalEngine.ruleBasedEnhancement(local);
     return { ...globalThis.PrompterLocalEngine.normalizeResult(raw, fallback), engine: 'cloud', targetModel: model };
   } catch {
     signal.throwIfAborted();

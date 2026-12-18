@@ -16,6 +16,7 @@ const models = {
   openrouter: 'google/gemini-3.5-flash-lite',
 };
 const inFlight = new Map();
+const openingRoutes = new Map();
 let storageQueue = Promise.resolve();
 let sessionCount = 0;
 
@@ -46,7 +47,7 @@ async function configureToolbar() {
   }
 }
 
-chrome.runtime.onInstalled.addListener(({ reason }) => {
+chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
     const entries = [
       ['enhance', 'Enhance Prompt'],
@@ -62,19 +63,23 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
       });
     }
   });
-  if (reason === 'install') openRoute('/onboarding').catch(() => {});
   chrome.action.setBadgeBackgroundColor({ color: '#4285F4' }).catch(() => {});
 });
 configureToolbar().catch(() => {});
 
 function openRoute(route) {
-  return chrome.tabs.create({ url: extensionOrigin + 'popup.html?context=tab#' + route });
+  const pending = openingRoutes.get(route);
+  if (pending) return pending;
+  const operation = chrome.tabs.create({ url: extensionOrigin + 'popup.html?context=tab#' + route });
+  openingRoutes.set(route, operation);
+  operation.finally(() => setTimeout(() => openingRoutes.delete(route), 500)).catch(() => {});
+  return operation;
 }
 
 function sendAction(tab, action, text) {
   if (!tab?.id || !actions.has(action)) return;
   chrome.tabs.sendMessage(tab.id, { type: 'RUN_WIDGET_ACTION', action, text }, { frameId: 0 })
-    .catch(() => openRoute('/').catch(() => {}));
+    .catch(() => {});
 }
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   sendAction(tab, String(info.menuItemId), (info.selectionText || '').slice(0, 20000));
@@ -89,7 +94,7 @@ function senderContext(sender) {
     return { trusted: true, key: sender.documentId || sender.url };
   }
   if (sender.frameId !== 0 || !Number.isInteger(sender.tab?.id) || !supportedPage(sender.url)) return null;
-  return { trusted: false, hostname: new URL(sender.url).hostname, key: sender.documentId || sender.tab.id };
+  return { trusted: false, hostname: new URL(sender.url).hostname, tabId: sender.tab.id, key: sender.documentId || sender.tab.id };
 }
 
 async function readStorage(keys) {
@@ -107,9 +112,14 @@ function updateStorage(key, update, legacyKey) {
   return operation;
 }
 
-async function getSettings() {
-  const stored = await readStorage(['prompter_settings', 'promptforge_settings']);
+const settingsKeys = ['prompter_settings', 'promptforge_settings'];
+
+function unpackSettings(stored) {
   return stored.prompter_settings || stored.promptforge_settings || {};
+}
+
+async function getSettings() {
+  return unpackSettings(await readStorage(settingsKeys));
 }
 
 function configuration(settings) {
@@ -179,13 +189,12 @@ function cloudRequest({ provider, apiKey, model }, system, input, signal, json =
 async function enhance(message, sender, signal) {
   const prompt = bounded(message.prompt, 20000);
   if (!prompt) throw new Error('Enter a prompt to enhance.');
-  const settings = await getSettings();
+  const stored = await readStorage([...settingsKeys, 'prompter_user_memory']);
+  const settings = unpackSettings(stored);
   const allowsContext = sender.trusted || (contextModes.has(settings.contextMode) &&
     settings.contextMode !== 'prompt_only' && message.contextMode === settings.contextMode);
   const conversationContext = allowsContext ? bounded(message.conversationContext, 12000) : '';
-  const memory = settings.useMemory === true
-    ? (await readStorage(['prompter_user_memory'])).prompter_user_memory
-    : undefined;
+  const memory = settings.useMemory === true ? stored.prompter_user_memory : undefined;
   const options = {
     prompt, conversationContext, memory, signal,
     action: actions.has(message.action) ? message.action : 'enhance',
@@ -277,17 +286,20 @@ async function handle(message, sender, senderKey) {
     case 'GET_ENHANCEMENT': {
       if (!validRecordKey(message.requestId)) throw new Error('Missing request ID.');
       const previous = inFlight.get(senderKey);
+      if (previous?.id === message.requestId) return previous.operation;
       previous?.controller.abort();
       const controller = new AbortController();
       const task = { controller, id: message.requestId };
+      task.operation = enhance(message, sender, AbortSignal.any([controller.signal, AbortSignal.timeout(27000)]))
+        .then(result => {
+          controller.signal.throwIfAborted();
+          return { result };
+        })
+        .finally(() => {
+          if (inFlight.get(senderKey) === task) inFlight.delete(senderKey);
+        });
       inFlight.set(senderKey, task);
-      try {
-        const result = await enhance(message, sender, AbortSignal.any([controller.signal, AbortSignal.timeout(27000)]));
-        controller.signal.throwIfAborted();
-        return { result };
-      } finally {
-        if (inFlight.get(senderKey) === task) inFlight.delete(senderKey);
-      }
+      return task.operation;
     }
     case 'CANCEL_ENHANCEMENT': {
       const task = inFlight.get(senderKey);
@@ -296,12 +308,13 @@ async function handle(message, sender, senderKey) {
     }
     case 'GET_WIDGET_SETTINGS': {
       if (sender.trusted) return null;
-      const stored = await readStorage(['prompter_widget_positions']);
-      const settings = await getSettings();
+      const stored = await readStorage([...settingsKeys, 'prompter_widget_positions']);
+      const settings = unpackSettings(stored);
       return {
         contextMode: contextModes.has(settings.contextMode) ? settings.contextMode : 'prompt_only',
         position: stored.prompter_widget_positions?.[sender.hostname],
         theme: settings.theme,
+        quickEnhanceMode: settings.quickEnhanceMode === 'preview' ? 'preview' : 'replace',
         useMemory: settings.useMemory === true,
       };
     }
@@ -317,6 +330,18 @@ async function handle(message, sender, senderKey) {
     case 'OPEN_ROUTE':
       if (!['/', '/templates', '/settings', '/capsule'].includes(message.route)) return null;
       await openRoute(message.route);
+      return {};
+    case 'OPEN_SIDEBAR':
+      if (sender.trusted || !Number.isInteger(sender.tabId)) return null;
+      if (typeof chrome.sidePanel?.open === 'function') {
+        try {
+          await chrome.sidePanel.open({ tabId: sender.tabId });
+          return {};
+        } catch {
+          // Some Chromium builds do not preserve activation through runtime messaging.
+        }
+      }
+      await openRoute('/');
       return {};
     case 'GET_HEALTH': {
       if (!sender.trusted) return null;

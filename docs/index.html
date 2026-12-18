@@ -23,9 +23,9 @@
   <main id="main" class="wrap">
     <section class="hero">
       <h1>Write clearer prompts <span>right where you chat.</span></h1>
-      <p>Improve a draft, clarify what matters and replace it in your editor before you send it. Prompter AI is a free, open-source Chromium extension with a no-key mode.</p>
+      <p>Open the Prompter AI icon, choose Enhance, and keep working in the same chat. Your improved draft appears in your editor, with Undo available. Prompter AI is a free, open-source Chromium extension with a no-key mode.</p>
       <div class="actions">
-        <a class="button" href="https://github.com/rithwikkr0/prompter-ai/releases/download/v2.4.0/Prompter-AI-v2.4.0.zip">Download v2.4.0 ZIP</a>
+        <a class="button" href="https://github.com/rithwikkr0/prompter-ai/releases/download/v2.4.1/Prompter-AI-v2.4.1.zip">Download v2.4.1 ZIP</a>
         <a class="button secondary" href="#install">Installation guide</a>
       </div>
       <p class="small">Manual installation for desktop Chrome and compatible Chromium browsers.</p>
@@ -35,8 +35,8 @@
       <h2>From rough draft to ready-to-send</h2>
       <div class="grid">
         <article class="card"><h3>Keep the context you need</h3><p>Use just the prompt, add manual context, or include recent or available visible turns from the current chat.</p></article>
-        <article class="card"><h3>Review before replacing</h3><p>Compare versions, answer relevant clarification questions, or enhance immediately. Replace a draft yourself when it is ready.</p></article>
-        <article class="card"><h3>Keep preferences local</h3><p>Find previous prompts, save favorites and reuse preferences on the device.</p></article>
+        <article class="card"><h3>Enhance in your chat</h3><p>Choose Enhance from the floating menu. Prompter AI updates your draft and gives you an Undo action. You decide when to send it.</p></article>
+        <article class="card"><h3>Open tools when you need them</h3><p>Choose Templates, Capsule or Open Sidebar from the floating menu. Capsule saves selected context for continuing in another chat.</p></article>
       </div>
     </section>
 
@@ -70,11 +70,11 @@
     <section id="install" class="card install">
       <h2>Install the extension</h2>
       <ol>
-        <li><a href="https://github.com/rithwikkr0/prompter-ai/releases/download/v2.4.0/Prompter-AI-v2.4.0.zip">Download the extension ZIP</a> and extract it into a folder you can keep.</li>
+        <li><a href="https://github.com/rithwikkr0/prompter-ai/releases/download/v2.4.1/Prompter-AI-v2.4.1.zip">Download the extension ZIP</a> and extract it into a folder you can keep.</li>
         <li>Enter <code>chrome://extensions</code> in Chrome and enable <strong>Developer mode</strong>.</li>
         <li>Choose <strong>Load unpacked</strong> and select the extracted folder containing <code>manifest.json</code>.</li>
         <li>Open the browser’s Extensions menu and pin <strong>Prompter AI</strong>.</li>
-        <li>Open the extension and try no-key mode. Cloud provider setup is optional.</li>
+        <li>Draft a prompt in a supported chat, click the floating icon, and choose <strong>Enhance</strong>. Use <strong>Undo</strong> to restore your draft.</li>
       </ol>
       <p>This is a manual installation from a GitHub release. Edge and Brave use <code>edge://extensions</code> and <code>brave://extensions</code> respectively. Browser features and website compatibility can vary.</p>
       <p>Chat integrations target ChatGPT, Gemini, Claude, Perplexity, Microsoft Copilot and Grok. Refresh an already open chat after installing.</p>
@@ -84,6 +84,7 @@
     <section id="faq">
       <h2>Frequently asked questions</h2>
       <details class="card"><summary>Which engine will run?</summary><p>Automatic mode uses Chrome’s on-device Prompt API when the model is ready and the browser supports it. Where on-device AI is unavailable, the extension uses an offline rules engine. Gemini Nano is experimental in this release. Chrome manages the initial model download and requires at least 22 GB of free space on the profile volume. Check <a href="https://developer.chrome.com/docs/ai/get-started">Google’s device requirements</a> for eligibility.</p></details>
+      <details class="card"><summary>How do I open the sidebar?</summary><p>Click the floating Prompter AI icon and choose <strong>Open Sidebar</strong>. For a template or a saved chat handoff, choose <strong>Templates</strong> or <strong>Capsule</strong>. You can enhance and undo in the chat editor.</p></details>
       <details class="card"><summary>Can I connect an API provider?</summary><p>Yes. In Settings, select Gemini, OpenAI, Anthropic, Groq or OpenRouter and enter your own API key. Cloud mode sends request data to the provider you choose, which may charge for usage. <a href="https://github.com/rithwikkr0/prompter-ai/blob/master/docs/api-guide.md">Read the provider guide</a>.</p></details>
       <details class="card"><summary>Why is the widget missing?</summary><p>Refresh the chat after loading the extension. Check that Prompter AI is enabled and has site access. If the chat layout has changed, open Prompter AI from the toolbar and use the editor. <a href="https://github.com/rithwikkr0/prompter-ai/issues">Report a broken platform</a>.</p></details>
       <details class="card"><summary>How do I update or uninstall?</summary><p>Back up any data you want to keep before a change. Extract a newer release, replace the runtime files in the same loaded directory, then choose <strong>Reload</strong> on the extension card and refresh open chats. Choose <strong>Remove</strong> on the same card to uninstall.</p></details>
@@ -100,5 +101,4 @@
     </nav>
   </footer>
 </body>
-<!-- 2.4.1 widget compatibility candidate -->
 </html>

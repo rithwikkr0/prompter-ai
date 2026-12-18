@@ -4,13 +4,22 @@
 2. Open `chrome://extensions`. On Edge use `edge://extensions`. On Brave use `brave://extensions`.
 3. Enable **Developer mode**, choose **Load unpacked**, and select the extracted folder that directly contains `manifest.json`.
 4. Open the browser’s Extensions menu and pin **Prompter AI**. Refresh any supported AI tabs that you had open.
-5. Open Prompter AI and try automatic mode. The [provider guide](api-guide.md) explains optional model or key setup.
+5. Open a supported chat and try the quick actions. The [provider guide](api-guide.md) explains optional model or key setup.
 
 This release uses manual Developer mode installation. Browser and administrator policies can restrict that installation method.
 
+## Quick enhancement
+
+1. Enter a draft in a supported chat editor.
+2. Click the floating Prompter AI icon, then select **Enhance**.
+3. Review the improved draft in the editor. Choose **Undo** while available to restore the exact original, or send the draft yourself.
+4. If you edit the draft during enhancement, Prompter AI preserves your newer text. Use the result review if you want to apply the suggestion.
+
+The menu collapses when you click the icon again, click outside it or press Escape. Choose **Open Sidebar** for advanced settings and prompt tools, **Templates** for reusable prompts or **Capsule** to carry context into another chat.
+
 ## Updates and removal
 
-To update, back up data you want to keep, extract the new ZIP elsewhere and replace the contents of the original loaded folder with the new runtime files. Reload Prompter AI on the extensions page and refresh open chat tabs. Retaining the same loaded path helps keep the existing extension identity and settings.
+To update, back up data you want to keep, extract the new ZIP elsewhere and replace the contents of the original loaded folder with the new runtime files. Reload Prompter AI on the extensions page and refresh open chat tabs. Keep the same loaded path and extension card to preserve its browser-local data. Check the version on the card after reloading. If you see duplicate cards, identify the active copy by its extension ID and source path before disabling the unused copy. Removing an extension card clears its local data.
 
 To remove Prompter AI, export any history or presets you want to keep, then choose **Remove** on its browser extensions card. You can delete the extracted folder afterward.
 

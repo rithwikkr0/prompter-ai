@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -8,9 +9,11 @@ import { chromium } from 'playwright';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const archive = resolve(process.env.PROMPTER_ARCHIVE ?? `release/Prompter-AI-v${version}.zip`);
+const previousArchive = resolve(process.env.PROMPTER_PREVIOUS_ARCHIVE ?? 'release/Prompter-AI-v2.4.0.zip');
 const fixture = 'https://chatgpt.com';
 const editor = '#prompt-textarea';
 const widget = '#prompter-ai-main-widget-btn';
+const quickAction = '#prompter-ai-ws-enhance';
 const original = 'Build a React dashboard';
 const alternate = 'Write a professional email';
 
@@ -42,10 +45,116 @@ async function waitForValue(page, selector, value) {
 async function enhance(page) {
   const start = performance.now();
   await page.locator(widget).click();
+  await page.locator(quickAction).click();
   const result = page.locator('#prompter-ai-enhanced-ta');
   await result.waitFor({ state: 'visible' });
   await waitForValue(page, '#prompter-ai-enhanced-ta');
   return { elapsed: Math.round(performance.now() - start), text: await result.inputValue() };
+}
+
+function extract(zip, directory) {
+  const literal = (path) => `'${path.replaceAll("'", "''")}'`;
+  execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command',
+    `$ErrorActionPreference='Stop'; Expand-Archive -Force -LiteralPath ${literal(zip)} -DestinationPath ${literal(directory)}`]);
+}
+
+function launchExtension(profile, extension) {
+  return chromium.launchPersistentContext(profile, {
+    channel: 'chromium', headless: true,
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+  });
+}
+
+function summarize(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return `${Math.round(sorted[Math.ceil(sorted.length * 0.50) - 1])} ms median, ${Math.round(sorted[Math.ceil(sorted.length * 0.95) - 1])} ms p95`;
+}
+
+async function exerciseQuickActions(page, worker, t) {
+  const context = page.context();
+  const control = page.locator(widget);
+  const action = page.locator(quickAction);
+  const composer = page.locator(editor);
+  const openUI = await worker.evaluate(() => {
+    const attempts = [];
+    globalThis.qaNavigation = { attempts, originals: [] };
+    for (const [owner, methods] of [
+      [chrome.tabs, ['create']], [chrome.windows, ['create']], [chrome.sidePanel, ['open']],
+    ]) {
+      for (const name of methods) {
+        if (typeof owner?.[name] !== 'function') continue;
+        const method = owner[name];
+        globalThis.qaNavigation.originals.push([owner, name, method]);
+        owner[name] = function (...args) {
+          attempts.push(name === 'open' ? 'sidebar' : owner === chrome.tabs ? 'tab' : 'window');
+          return method.apply(owner, args);
+        };
+      }
+    }
+    return globalThis.qaNavigation.originals.length;
+  });
+  assert.equal(openUI, 3, 'capture all browser UI opening APIs');
+  const initialPages = context.pages().length;
+  try {
+    await composer.fill(original);
+    await control.click();
+    await action.waitFor();
+    assert.equal(await composer.inputValue(), original, 'opening the capsule never starts enhancement');
+    await page.keyboard.press('Escape');
+    await action.waitFor({ state: 'hidden' });
+    await control.click();
+    await action.waitFor();
+    await page.locator('main').click({ position: { x: 2, y: 2 } });
+    await action.waitFor({ state: 'hidden' });
+
+    const expansion = [];
+    for (let cycle = 0; cycle < 50; cycle++) {
+      const start = performance.now();
+      await control.click();
+      await action.waitFor();
+      expansion.push(performance.now() - start);
+      await control.click();
+      await action.waitFor({ state: 'hidden' });
+    }
+    const enhancement = [];
+    const task = 'Build a React dashboard';
+    for (let cycle = 0; cycle < 30; cycle++) {
+      if (cycle < 20) {
+        await page.evaluate((index) => {
+          history.pushState({}, '', '/c/stress-' + index);
+          const next = document.createElement('textarea');
+          next.id = 'prompt-textarea';
+          document.querySelector('#prompt-textarea').replaceWith(next);
+        }, cycle);
+      }
+      const draft = task + ' ' + cycle;
+      await composer.fill(draft);
+      await control.click();
+      await action.waitFor();
+      const start = performance.now();
+      await action.click();
+      await page.waitForFunction((draft) => {
+        const composer = document.querySelector('#prompt-textarea');
+        return composer.value.startsWith(draft) && composer.value.length > draft.length;
+      }, draft);
+      enhancement.push(performance.now() - start);
+      assert.equal(await page.locator('body').getAttribute('data-last-editor-input'), await composer.inputValue());
+      if (cycle < 20) {
+        await page.getByRole('button', { name: 'Undo', exact: true }).filter({ visible: true }).click();
+        await waitForValue(page, editor, draft);
+      }
+      assert.equal(await page.locator('#prompter-ai-widget').count(), 1);
+    }
+    assert.deepEqual(await worker.evaluate(() => globalThis.qaNavigation.attempts), []);
+    assert.equal(context.pages().length, initialPages);
+    t.diagnostic(`50 capsule expansions: ${summarize(expansion)}; 30 local Enhance clicks through insertion: ${summarize(enhancement)}; first sample ${Math.round(enhancement[0])} ms. Includes Playwright input and polling overhead.`);
+    t.diagnostic('20 composer-replacing SPA navigations and 20 exact Undo cycles passed.');
+  } finally {
+    await worker.evaluate(() => {
+      for (const [owner, name, method] of globalThis.qaNavigation.originals) owner[name] = method;
+      delete globalThis.qaNavigation;
+    });
+  }
 }
 
 async function verifyMockCloud(app, worker) {
@@ -127,16 +236,13 @@ async function verifyMockCloud(app, worker) {
   }
 }
 
-test('packaged extension runs no-key flows in Chromium with local chat fixtures', { timeout: 120_000 }, async (t) => {
+test('packaged extension runs no-key flows in Chromium with local chat fixtures', { timeout: 180_000 }, async (t) => {
   assert.ok(existsSync(archive), `Run npm run package first. Missing ${archive}`);
   const work = mkdtempSync(join(tmpdir(), 'prompter-archive-test-'));
   const extension = join(work, 'extension');
   let context;
   try {
-    const shell = 'pwsh';
-    const literal = (path) => `'${path.replaceAll("'", "''")}'`;
-    execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command',
-      `$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath ${literal(archive)} -DestinationPath ${literal(extension)}`]);
+    extract(archive, extension);
     assert.ok(existsSync(join(extension, 'manifest.json')), 'manifest is at archive root');
     const manifest = JSON.parse(readFileSync(join(extension, 'manifest.json'), 'utf8').replace(/^\uFEFF/, ''));
     assert.equal(manifest.version, version);
@@ -150,11 +256,9 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
       ...manifest.content_scripts.flatMap((entry) => entry.js),
     ]) assert.ok(existsSync(join(extension, path)), `Missing runtime file ${path}`);
     t.diagnostic(`Archive bytes: ${statSync(archive).size}`);
+    t.diagnostic(`Archive SHA-256: ${createHash('sha256').update(readFileSync(archive)).digest('hex')}`);
 
-    const launch = () => chromium.launchPersistentContext(join(work, 'profile'), {
-      channel: 'chromium', headless: true,
-      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-    });
+    const launch = () => launchExtension(join(work, 'profile'), extension);
     context = await launch();
     context.setDefaultTimeout(8000);
     const errors = [];
@@ -171,10 +275,13 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     const capability = await worker.evaluate(async () =>
       typeof globalThis.LanguageModel === 'undefined' ? 'api-unavailable' : await globalThis.LanguageModel.availability());
     t.diagnostic(`Browser: ${context.browser()?.version() ?? await worker.evaluate(() => navigator.userAgent)}; Prompt API: ${capability}`);
+    assert.ok(!context.pages().some(page => page.url().startsWith(`chrome-extension://${id}/popup.html`)),
+      'install does not automatically open an onboarding tab');
 
     const app = context.pages().find((page) => page.url().startsWith(`chrome-extension://${id}/popup.html`)) ?? await context.newPage();
     const started = performance.now();
-    await app.goto(`chrome-extension://${id}/${manifest.side_panel.default_path.split(/[?#]/)[0]}?context=sidepanel#/onboarding`);
+    await app.goto(`chrome-extension://${id}/${manifest.side_panel.default_path.split(/[?#]/)[0]}?context=sidepanel#/onboarding`,
+      { waitUntil: 'domcontentloaded', timeout: 15000 });
     await app.getByRole('button', { name: /get started/i }).click();
     t.diagnostic(`Side panel entry from navigation to first interactive click: ${Math.round(performance.now() - started)} ms`);
     await app.getByRole('button', { name: /continue without a key|skip for now/i }).click();
@@ -272,6 +379,12 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     const fixtureStart = performance.now();
     await first.goto(`${fixture}/c/fixture`);
     await first.locator(widget).waitFor();
+    t.diagnostic(`Fixture navigation to widget visibility: ${Math.round(performance.now() - fixtureStart)} ms`);
+    await exerciseQuickActions(first, worker, t);
+    await worker.evaluate(async () => {
+      const { prompter_settings } = await chrome.storage.local.get('prompter_settings');
+      await chrome.storage.local.set({ prompter_settings: { ...prompter_settings, quickEnhanceMode: 'preview' } });
+    });
     await first.evaluate(() => {
       const legacy = document.createElement('div');
       legacy.id = 'pf-widget';
@@ -283,9 +396,8 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     assert.equal(await activeWidget.getAttribute('data-prompter-version'), version);
     assert.equal(await first.locator('#pf-main-widget-btn').count(), 1, 'older widget is left alone');
     assert.equal(await activeWidget.evaluate(node => getComputedStyle(node).bottom), '78px');
-    t.diagnostic(`Fixture navigation to widget visibility: ${Math.round(performance.now() - fixtureStart)} ms`);
     assert.equal(await first.locator('#prompter-ai-widget').count(), 1);
-    await first.locator(widget).click({ button: 'right' });
+    await first.locator(widget).click();
     const capsulePageReady = context.waitForEvent('page');
     await first.getByRole('button', { name: 'Capsule', exact: true }).click();
     const capsulePage = await capsulePageReady;
@@ -362,6 +474,7 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await first.locator('#prompter-ai-close-btn').click();
     await first.locator(editor).fill('Improve this');
     await first.locator(widget).click();
+    await first.locator(quickAction).click();
     await first.locator('#prompter-ai-interview-skip').waitFor();
     await first.locator('#prompter-ai-interview-skip').click();
     await first.locator('#prompter-ai-enhanced-ta').waitFor();
@@ -405,7 +518,7 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await context.route(`${fixture}/**`, route => route.fulfill({ contentType: 'text/html', body: html(false) }));
     const reopened = await context.newPage();
     await reopened.goto(`${fixture}/c/after-restart`);
-    await reopened.locator(widget).click({ button: 'right' });
+    await reopened.locator(widget).click();
     const restoredPageReady = context.waitForEvent('page');
     await reopened.getByRole('button', { name: 'Capsule', exact: true }).click();
     const restoredPage = await restoredPageReady;
@@ -422,6 +535,83 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     const transferred = await composer.inputValue();
     for (const value of Object.values(persisted.prompter_capsule)) assert.ok(transferred.includes(value));
     t.diagnostic('The widget reopened the saved Capsule after restart and clipboard paste carried all four fields into a fresh chat fixture.');
+  } finally {
+    await context?.close();
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('published v2.4.0 reproduces popup and manual replacement, then upgrades in place', {
+  skip: !existsSync(previousArchive) && 'Set PROMPTER_PREVIOUS_ARCHIVE to the published v2.4.0 ZIP',
+  timeout: 90_000,
+}, async (t) => {
+  const historicalHash = createHash('sha256').update(readFileSync(previousArchive)).digest('hex');
+  assert.equal(historicalHash, '7924f48a8d0328c193cb37305df4e39874cc380bb94c3b5fa18cffa6af0c1b29');
+  const work = mkdtempSync(join(tmpdir(), 'prompter-upgrade-test-'));
+  const extension = join(work, 'extension');
+  const profile = join(work, 'profile');
+  let context;
+  try {
+    extract(previousArchive, extension);
+    context = await launchExtension(profile, extension);
+    context.setDefaultTimeout(8000);
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    assert.equal(await worker.evaluate(() => chrome.runtime.getManifest().version), '2.4.0');
+    await context.waitForEvent('page', {
+      predicate: page => page.url().includes('/popup.html?context=tab#/onboarding'),
+      timeout: 1000,
+    }).catch(() => {});
+    assert.ok(context.pages().some(page => page.url().includes('/popup.html?context=tab#/onboarding')), 'published install opened onboarding');
+    await context.route(`${fixture}/**`, route => route.fulfill({ contentType: 'text/html', body: html(false) }));
+    const originalPage = await context.newPage();
+    await originalPage.goto(`${fixture}/c/baseline`);
+    await originalPage.locator(editor).fill(original);
+    const baselineStart = performance.now();
+    await originalPage.locator('#pf-main-widget-btn').click();
+    await waitForValue(originalPage, '#pf-enhanced-ta');
+    assert.equal(await originalPage.locator(editor).inputValue(), original, 'published enhancement opened a preview and left the draft in place');
+    t.diagnostic(`Published v2.4.0 first button click to preview: ${Math.round(performance.now() - baselineStart)} ms (single sample)`);
+
+    const seeded = await worker.evaluate(async () => {
+      const { prompter_history } = await chrome.storage.local.get('prompter_history');
+      const values = {
+        prompter_settings: { theme: 'dark', language: 'en', onboardingDone: true, inferenceMode: 'rules',
+          contextMode: 'prompt_only', providerKeys: { openai: 'fixture-only-upgrade-key' } },
+        prompter_history: prompter_history ?? [],
+        prompter_capsule: { goal: 'Preserve this goal', context: 'Local prior chat', decisions: 'Keep user data', nextStep: 'Resume later' },
+        prompter_user_memory: { preferredLanguage: 'English', customRules: ['Use an example'] },
+        prompter_widget_positions: { 'chatgpt.com': { top: 160, left: 40 } },
+      };
+      await chrome.storage.local.set(values);
+      return values;
+    });
+    const id = new URL(worker.url()).hostname;
+    await context.close();
+    rmSync(extension, { recursive: true, force: true });
+    extract(archive, extension);
+    context = await launchExtension(profile, extension);
+    context.setDefaultTimeout(8000);
+    const upgradedWorker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    assert.equal(new URL(upgradedWorker.url()).hostname, id, 'same unpacked directory retains its extension identity');
+    assert.equal(await upgradedWorker.evaluate(() => chrome.runtime.getManifest().version), version);
+    const restored = await upgradedWorker.evaluate(keys => chrome.storage.local.get(keys), Object.keys(seeded));
+    for (const [key, previous] of Object.entries(seeded)) {
+      if (key === 'prompter_settings') {
+        for (const [setting, value] of Object.entries(previous)) {
+          assert.deepEqual(restored[key][setting], value, setting);
+        }
+      } else {
+        assert.deepEqual(restored[key], previous, key);
+      }
+    }
+    await context.route(`${fixture}/**`, route => route.fulfill({ contentType: 'text/html', body: html(false) }));
+    const upgradedPage = await context.newPage();
+    await upgradedPage.goto(`${fixture}/c/after-upgrade`);
+    await upgradedPage.locator(editor).fill(original);
+    await upgradedPage.locator(widget).click();
+    await upgradedPage.locator(quickAction).click();
+    await upgradedPage.waitForFunction(value => document.querySelector('#prompt-textarea').value.length > value.length, original);
+    assert.match(await upgradedPage.locator(editor).inputValue(), /React dashboard/i);
   } finally {
     await context?.close();
     rmSync(work, { recursive: true, force: true });

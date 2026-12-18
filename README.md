@@ -1,8 +1,8 @@
 # Prompter AI
 
-Prompter AI improves drafts before you send them to an AI assistant. The Chromium extension offers a floating widget, a side panel with prompt analysis and an optional clarification interview. The default mode requires no API key.
+Prompter AI improves drafts before you send them to an AI assistant. Open the floating icon and choose Enhance to improve a chat draft in place. The sidebar offers prompt analysis and an optional clarification interview. The default mode requires no API key.
 
-[Website and demo](https://rithwikkr0.github.io/prompter-ai/) · [Download v2.4.0 ZIP](https://github.com/rithwikkr0/prompter-ai/releases/download/v2.4.0/Prompter-AI-v2.4.0.zip) · [Report an issue](https://github.com/rithwikkr0/prompter-ai/issues)
+[Website and demo](https://rithwikkr0.github.io/prompter-ai/) · [Download v2.4.1 ZIP](https://github.com/rithwikkr0/prompter-ai/releases/download/v2.4.1/Prompter-AI-v2.4.1.zip) · [Report an issue](https://github.com/rithwikkr0/prompter-ai/issues)
 
 ## Install the extension
 
@@ -12,6 +12,10 @@ Prompter AI improves drafts before you send them to an AI assistant. The Chromiu
 4. Pin **Prompter AI** from the Extensions menu and refresh any open chat pages.
 
 See the [installation guide](docs/installation.md) for updates, uninstalling and Chromium variants. This ZIP is a manual installation via GitHub Releases.
+
+## Enhance a draft in your chat
+
+Type a draft, click the Prompter AI icon and choose **Enhance**. The resulting text replaces the draft in your current editor and a compact **Undo** restores it while the editor is unchanged. You send the prompt yourself. Choose **Open Sidebar** for advanced tools, **Templates** for reusable prompts or **Capsule** to carry selected context into another conversation.
 
 ## Engines and browser integration
 
@@ -42,5 +46,3 @@ Run `npm run dev` for the React development app, `npm run build` for the unpacke
 Created by Rithwik K R. Early versions were developed for Google Builder Series 2026. Prompter AI is distributed under the [MIT License](LICENSE).
 
 Version 2.4.0 adds local Capsules for continuing work in another conversation.
-
-The 2.4.1 candidate isolates the floating widget from older copies.

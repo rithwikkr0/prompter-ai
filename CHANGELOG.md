@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.4.1] — Release candidate
+## [2.4.1] — Stability & Instant Enhance
 
+- Open compact quick actions from the floating icon, with Enhance, Templates, Capsule and Open Sidebar.
+- Apply quick enhancement in the current editor with temporary Undo and compact progress feedback. Keep the sidebar available on explicit request.
+- Guard draft replacement against edits, navigation, duplicate requests and failed enhancements.
 - Isolate the current floating widget from older widget markup and identify its installed version.
 - Apply light, dark, and system appearance consistently to the dashboard, popup, and floating assistant.
 - Keep navigation and theme controls usable at popup widths after collapsing the desktop sidebar.

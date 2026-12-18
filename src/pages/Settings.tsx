@@ -215,6 +215,12 @@ export function SettingsPage() {
             <option value="balanced">Balanced</option>
             <option value="detailed">Detailed</option>
           </select>
+          <label className="block text-xs font-medium" htmlFor="quick-enhance-mode">Quick Enhance</label>
+          <select id="quick-enhance-mode" className="input-field" value={settings.quickEnhanceMode}
+            onChange={(event) => void updateSettings({ quickEnhanceMode: event.target.value as typeof settings.quickEnhanceMode })}>
+            <option value="replace">Replace the draft with Undo</option>
+            <option value="preview">Preview before replacing</option>
+          </select>
           <label className="block text-xs font-medium" htmlFor="conversation-context">Widget context</label>
           <select id="conversation-context" className="input-field" value={settings.contextMode}
             onChange={(event) => void updateSettings({ contextMode: event.target.value })}>

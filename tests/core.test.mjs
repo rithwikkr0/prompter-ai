@@ -166,6 +166,20 @@ test('long, empty and multilingual input remains bounded and preserves the user 
   assert.match((await engine.enhance({ prompt })).enhancedPrompt, /Reactのダッシュボードを作成してください/);
   assert.equal(engine.selectContext('same text', 'same text'), '');
   assert.equal(engine.selectContext('x'.repeat(20_000), 'draft').length, 14_000);
+  assert.equal(engine.selectContext('First turn\n\nDraft\n\nFirst turn\n\nSecond turn', 'Draft'),
+    'First turn\n\nSecond turn');
+});
+
+test('validated rewrites strip presentation text and preserve code blocks', () => {
+  const fallback = engine.ruleBasedEnhancement({ prompt: 'Review this JavaScript' });
+  const prompt = 'Review this JavaScript:\n\n```js\nconsole.log("例");\n```';
+  const cleaned = engine.normalizeResult({
+    enhancedPrompt: 'Here is your enhanced prompt:\n\n' + prompt, explanation: 'Fixture',
+  }, fallback);
+  assert.equal(cleaned.enhancedPrompt, prompt);
+  assert.throws(() => engine.normalizeResult({
+    enhancedPrompt: "I can't assist with that request.", explanation: 'Fixture refusal',
+  }, fallback), /error instead of a rewritten prompt/i);
 });
 
 test('aborted enhancement rejects before work can be committed', async () => {
