@@ -324,6 +324,8 @@ test('packaged extension runs no-key flows in Chromium with local chat fixtures'
     await app.emulateMedia({ colorScheme: 'light' });
     await app.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'light');
     await app.getByRole('button', { name: 'Use dark theme' }).filter({ visible: true }).click();
+    await app.waitForFunction(async () =>
+      (await chrome.storage.local.get('prompter_settings')).prompter_settings?.theme === 'dark');
     await app.reload();
     await app.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
     const saved = await worker.evaluate(async () => (await chrome.storage.local.get('prompter_settings')).prompter_settings);
